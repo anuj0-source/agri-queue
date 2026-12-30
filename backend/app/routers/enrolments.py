@@ -1,0 +1,499 @@
+"""Student enrolment, single entry, status updates, and CSV/Excel bulk upload endpoints."""
+
+from datetime import datetime, timezone
+import csv
+import io
+import json
+from typing import Literal
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from app.core.config import get_settings
+from app.core.database import get_db
+from app.core.deps import require_roles
+from app.core.responses import ok_response
+from app.models.institution import Course, Institution
+from app.models.student import Enrolment, StudentIdentity
+from app.models.upload import BulkUploadBatch
+from app.models.user import User
+from app.models.wallet import CorrectionRequest
+from app.schemas.student import EnrolmentCreate, EnrolmentStatusUpdate
+from app.services.audit_service import record_audit_event
+from app.services.bulk_upload_service import process_bulk_upload
+from app.services.enrolment_service import (
+    EnrolmentValidationError,
+    create_enrolment_record,
+    serialize_enrolment,
+)
+
+router = APIRouter(prefix="/enrolments", tags=["Student Enrolments"])
+
+
+def _resolve_target_institution(
+    db: Session, current_user: User, requested_institution_id: int | None
+) -> Institution:
+    if current_user.role == "INSTITUTION_ADMIN":
+        if requested_institution_id and requested_institution_id != current_user.institution_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Institutions can only manage their own student records.",
+            )
+        inst_id = current_user.institution_id
+    else:
+        inst_id = requested_institution_id
+
+    if not inst_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="institution_id is required.",
+        )
+    inst = db.get(Institution, inst_id)
+    if not inst:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Institution not found.")
+    return inst
+
+
+@router.get("")
+def list_enrolments(
+    institution_id: int | None = Query(default=None),
+    course_id: int | None = Query(default=None),
+    enrolment_status: str | None = Query(default=None),
+    validation_status: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Enrolment, StudentIdentity, Institution, Course)
+        .join(StudentIdentity, Enrolment.student_identity_id == StudentIdentity.id)
+        .join(Institution, Enrolment.institution_id == Institution.id)
+        .join(Course, Enrolment.course_id == Course.id)
+    )
+
+    if current_user.role == "INSTITUTION_ADMIN":
+        stmt = stmt.where(Enrolment.institution_id == current_user.institution_id)
+    elif institution_id:
+        stmt = stmt.where(Enrolment.institution_id == institution_id)
+
+    if course_id:
+        stmt = stmt.where(Enrolment.course_id == course_id)
+    if enrolment_status:
+        stmt = stmt.where(Enrolment.enrolment_status == enrolment_status.upper())
+    if validation_status:
+        stmt = stmt.where(Enrolment.validation_status == validation_status.upper())
+    if search:
+        pattern = f"%{search.strip()}%"
+        stmt = stmt.where(
+            Enrolment.submitted_name.ilike(pattern)
+            | Enrolment.institution_student_id.ilike(pattern)
+            | StudentIdentity.masked_apaar.ilike(pattern)
+        )
+
+    total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
+    rows = db.execute(
+        stmt.order_by(Enrolment.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).all()
+
+    items = [serialize_enrolment(e, s, i, c) for e, s, i, c in rows]
+    return ok_response(items, meta={"total": total, "page": page, "page_size": page_size})
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def add_single_enrolment(
+    payload: EnrolmentCreate,
+    institution_id: int | None = Query(default=None),
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    inst = _resolve_target_institution(db, current_user, institution_id)
+    course = db.get(Course, payload.course_id)
+    if not course or course.institution_id != inst.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Course not found for this institution.",
+        )
+
+    try:
+        outcome = create_enrolment_record(
+            db,
+            actor=current_user,
+            institution=inst,
+            course=course,
+            apaar_id=payload.apaar_id,
+            full_name=payload.full_name,
+            dob=payload.dob,
+            gender=payload.gender,
+            contact_info=payload.contact_info,
+            institution_student_id=payload.institution_student_id,
+            academic_year=payload.academic_year,
+            admission_year=payload.admission_year,
+            current_semester=payload.current_semester,
+            enrolment_status=payload.enrolment_status,
+            admission_date=payload.admission_date,
+            admission_category=payload.admission_category,
+            seat_category=payload.seat_category,
+            is_supernumerary=payload.is_supernumerary,
+            is_nri=payload.is_nri,
+            is_oci=payload.is_oci,
+            is_foreign_national=payload.is_foreign_national,
+        )
+        db.commit()
+    except EnrolmentValidationError as exc:
+        db.rollback()
+        http_code = (
+            status.HTTP_409_CONFLICT
+            if exc.code == "DUPLICATE_SUBMISSION"
+            else status.HTTP_422_UNPROCESSABLE_ENTITY
+        )
+        raise HTTPException(status_code=http_code, detail=str(exc)) from exc
+
+    return ok_response(
+        {
+            "enrolment": serialize_enrolment(outcome.enrolment, outcome.identity, inst, course),
+            "duplicate_flags_created": outcome.duplicate_flags_created,
+            "intake_warning": outcome.intake_warning,
+            "intake_summary": outcome.intake_summary,
+            "verification_message": outcome.verification_message,
+        }
+    )
+
+
+@router.patch("/{enrolment_id}")
+def update_enrolment(
+    enrolment_id: int,
+    payload: EnrolmentStatusUpdate,
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    enrolment = db.get(Enrolment, enrolment_id)
+    if not enrolment:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enrolment record not found.")
+
+    if current_user.role == "INSTITUTION_ADMIN" and enrolment.institution_id != current_user.institution_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Institutions cannot modify another institution's student records.",
+        )
+
+    prev = {
+        "enrolment_status": enrolment.enrolment_status,
+        "current_semester": enrolment.current_semester,
+        "submitted_name": enrolment.submitted_name,
+        "submitted_dob": enrolment.submitted_dob.isoformat(),
+    }
+
+    if payload.enrolment_status is not None:
+        enrolment.enrolment_status = payload.enrolment_status
+    if payload.current_semester is not None:
+        enrolment.current_semester = payload.current_semester
+    if payload.full_name is not None:
+        enrolment.submitted_name = payload.full_name.strip()
+    if payload.dob is not None:
+        enrolment.submitted_dob = payload.dob
+
+    new_val = {
+        "enrolment_status": enrolment.enrolment_status,
+        "current_semester": enrolment.current_semester,
+        "submitted_name": enrolment.submitted_name,
+        "submitted_dob": enrolment.submitted_dob.isoformat(),
+    }
+
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        actor_role=current_user.role,
+        entity_type="ENROLMENT",
+        entity_id=enrolment.id,
+        action="ENROLMENT_UPDATED",
+        reason=payload.reason,
+        previous_value=prev,
+        new_value=new_val,
+    )
+    db.commit()
+
+    identity = db.get(StudentIdentity, enrolment.student_identity_id)
+    inst = db.get(Institution, enrolment.institution_id)
+    course = db.get(Course, enrolment.course_id)
+    return ok_response(serialize_enrolment(enrolment, identity, inst, course))
+
+
+@router.get("/template")
+def download_csv_template():
+    """Return a sample CSV upload template with all supported columns."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(
+        [
+            "apaar_id",
+            "full_name",
+            "dob",
+            "gender",
+            "institution_student_id",
+            "course_name",
+            "branch",
+            "academic_year",
+            "admission_year",
+            "current_semester",
+            "admission_date",
+            "admission_category",
+            "seat_category",
+            "is_supernumerary",
+            "is_nri",
+            "is_oci",
+            "is_foreign_national",
+        ]
+    )
+    writer.writerow(
+        [
+            "100000000001",
+            "Aarav Sharma",
+            "2005-04-15",
+            "Male",
+            "INST-2026-001",
+            "B.Tech",
+            "Computer Science & Engineering",
+            "2026-27",
+            "2026",
+            "1",
+            "2026-08-01",
+            "GENERAL",
+            "REGULAR",
+            "false",
+            "false",
+            "false",
+            "false",
+        ]
+    )
+    return PlainTextResponse(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=vidya_setu_bulk_template.csv"},
+    )
+
+
+@router.post("/bulk-upload")
+async def bulk_upload_students(
+    file: UploadFile = File(...),
+    institution_id: int | None = Query(default=None),
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    inst = _resolve_target_institution(db, current_user, institution_id)
+    if inst.approval_status == "SUSPENDED":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Suspended institutions cannot upload student records.",
+        )
+
+    settings = get_settings()
+    content = await file.read()
+    if len(content) == 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded file is empty.")
+    if len(content) > settings.MAX_BULK_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds maximum allowed size ({settings.MAX_BULK_UPLOAD_BYTES // (1024 * 1024)} MB).",
+        )
+
+    try:
+        batch = process_bulk_upload(
+            db,
+            actor=current_user,
+            institution=inst,
+            filename=file.filename or "upload.csv",
+            content=content,
+        )
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    return ok_response(
+        {
+            "batch_id": batch.id,
+            "filename": batch.filename,
+            "summary": json.loads(batch.summary_json),
+            "reconciliation": json.loads(batch.reconciliation_summary_json),
+            "errors": json.loads(batch.error_report_json),
+        }
+    )
+
+
+@router.get("/batches")
+def list_upload_batches(
+    institution_id: int | None = Query(default=None),
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(BulkUploadBatch)
+    if current_user.role == "INSTITUTION_ADMIN":
+        stmt = stmt.where(BulkUploadBatch.institution_id == current_user.institution_id)
+    elif institution_id:
+        stmt = stmt.where(BulkUploadBatch.institution_id == institution_id)
+
+    batches = db.execute(stmt.order_by(BulkUploadBatch.created_at.desc()).limit(50)).scalars().all()
+    return ok_response(
+        [
+            {
+                "id": b.id,
+                "institution_id": b.institution_id,
+                "filename": b.filename,
+                "total_rows": b.total_rows,
+                "processed_count": b.processed_count,
+                "invalid_count": b.invalid_count,
+                "duplicate_count": b.duplicate_count,
+                "pending_verification_count": b.pending_verification_count,
+                "intake_warning_count": b.intake_warning_count,
+                "reconciliation": json.loads(b.reconciliation_summary_json),
+                "created_at": b.created_at.isoformat(),
+            }
+            for b in batches
+        ]
+    )
+
+
+@router.get("/batches/{batch_id}/errors")
+def download_batch_errors(
+    batch_id: int,
+    format: str = Query(default="json"),
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    batch = db.get(BulkUploadBatch, batch_id)
+    if not batch:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Upload batch not found.")
+    if current_user.role == "INSTITUTION_ADMIN" and batch.institution_id != current_user.institution_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
+
+    errors = json.loads(batch.error_report_json)
+    if format.lower() == "csv":
+        out = io.StringIO()
+        writer = csv.DictWriter(
+            out,
+            fieldnames=["row_number", "masked_apaar", "institution_student_id", "severity", "code", "message"],
+        )
+        writer.writeheader()
+        for err in errors:
+            writer.writerow(err)
+        return PlainTextResponse(
+            content=out.getvalue(),
+            media_type="text/csv",
+            headers={"Content-Disposition": f"attachment; filename=batch_{batch_id}_errors.csv"},
+        )
+    return ok_response({"batch_id": batch_id, "filename": batch.filename, "errors": errors})
+
+
+class CorrectionReviewRequest(BaseModel):
+    decision: Literal["APPROVED", "REJECTED"]
+    reviewer_notes: str = Field(min_length=3, max_length=500)
+
+
+@router.get("/corrections")
+def list_correction_requests(
+    status_filter: str | None = Query(default=None),
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(CorrectionRequest, Enrolment, StudentIdentity, Institution)
+        .join(Enrolment, CorrectionRequest.enrolment_id == Enrolment.id)
+        .join(StudentIdentity, CorrectionRequest.student_identity_id == StudentIdentity.id)
+        .join(Institution, Enrolment.institution_id == Institution.id)
+        .order_by(CorrectionRequest.created_at.desc())
+    )
+    if current_user.role == "INSTITUTION_ADMIN":
+        stmt = stmt.where(Enrolment.institution_id == current_user.institution_id)
+    if status_filter:
+        stmt = stmt.where(CorrectionRequest.status == status_filter.upper())
+
+    rows = db.execute(stmt).all()
+    return ok_response(
+        [
+            {
+                "id": cr.id,
+                "enrolment_id": enr.id,
+                "masked_apaar": ident.masked_apaar,
+                "student_name": enr.submitted_name,
+                "institution_id": inst.id,
+                "institution_name": inst.name,
+                "requested_field": cr.requested_field,
+                "requested_value": cr.requested_value,
+                "notes": cr.notes,
+                "status": cr.status,
+                "reviewer_notes": cr.reviewer_notes,
+                "created_at": cr.created_at.isoformat(),
+            }
+            for cr, enr, ident, inst in rows
+        ]
+    )
+
+
+@router.patch("/corrections/{correction_id}")
+def review_correction_request(
+    correction_id: int,
+    payload: CorrectionReviewRequest,
+    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    cr = db.get(CorrectionRequest, correction_id)
+    if not cr:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Correction request not found.")
+
+    enrolment = db.get(Enrolment, cr.enrolment_id)
+    identity = db.get(StudentIdentity, cr.student_identity_id)
+    if not enrolment or not identity:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked enrolment not found.")
+
+    if current_user.role == "INSTITUTION_ADMIN" and enrolment.institution_id != current_user.institution_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot review correction requests outside your institution.",
+        )
+
+    prev = {"status": cr.status, "submitted_name": enrolment.submitted_name}
+    if payload.decision == "APPROVED":
+        if cr.requested_field == "full_name":
+            enrolment.submitted_name = cr.requested_value.strip()
+            identity.full_name = cr.requested_value.strip()
+        elif cr.requested_field == "dob":
+            parsed_dob = datetime.strptime(cr.requested_value.strip(), "%Y-%m-%d").date()
+            enrolment.submitted_dob = parsed_dob
+            identity.dob = parsed_dob
+        elif cr.requested_field == "branch":
+            enrolment.mismatch_notes = (
+                f"{enrolment.mismatch_notes or ''} | Branch note: {cr.requested_value.strip()}"
+            ).strip(" |")
+
+    cr.status = payload.decision
+    cr.reviewer_notes = payload.reviewer_notes.strip()
+    cr.reviewed_by_user_id = current_user.id
+    cr.reviewed_at = datetime.now(timezone.utc)
+
+    record_audit_event(
+        db,
+        actor_user_id=current_user.id,
+        actor_role=current_user.role,
+        entity_type="ENROLMENT",
+        entity_id=enrolment.id,
+        action=f"CORRECTION_REQUEST_{payload.decision}",
+        reason=payload.reviewer_notes.strip(),
+        previous_value=prev,
+        new_value={
+            "correction_id": cr.id,
+            "requested_field": cr.requested_field,
+            "requested_value": cr.requested_value,
+            "decision": payload.decision,
+        },
+    )
+    db.commit()
+    return ok_response(
+        {
+            "id": cr.id,
+            "status": cr.status,
+            "reviewer_notes": cr.reviewer_notes,
+        }
+    )
