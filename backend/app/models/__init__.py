@@ -6,7 +6,7 @@ from app.models.intelligence import AnomalyRecord
 from app.models.student import DuplicateFlag, Enrolment, StudentIdentity, VerificationLog
 from app.models.upload import BulkUploadBatch
 from app.models.user import User
-from app.models.wallet import CorrectionRequest, VerificationToken, VerifierAccessLog
+from app.models.wallet import CorrectionRequest
 
 __all__ = [
     "AnomalyRecord",
@@ -20,6 +20,4 @@ __all__ = [
     "StudentIdentity",
     "User",
     "VerificationLog",
-    "VerificationToken",
-    "VerifierAccessLog",
 ]

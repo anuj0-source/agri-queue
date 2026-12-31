@@ -20,6 +20,8 @@ from app.models.upload import BulkUploadBatch
 from app.models.user import User
 from app.models.wallet import CorrectionRequest
 from app.schemas.student import EnrolmentCreate, EnrolmentStatusUpdate
+from app.services.admissions import admission_changed, notify
+from app.services.corrections import parse_correction_dob
 from app.services.audit_service import record_audit_event
 from app.services.bulk_upload_service import process_bulk_upload
 from app.services.enrolment_service import (
@@ -106,7 +108,7 @@ def list_enrolments(
 def add_single_enrolment(
     payload: EnrolmentCreate,
     institution_id: int | None = Query(default=None),
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
 ):
     inst = _resolve_target_institution(db, current_user, institution_id)
@@ -166,7 +168,7 @@ def add_single_enrolment(
 def update_enrolment(
     enrolment_id: int,
     payload: EnrolmentStatusUpdate,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
 ):
     enrolment = db.get(Enrolment, enrolment_id)
@@ -186,6 +188,10 @@ def update_enrolment(
         "submitted_dob": enrolment.submitted_dob.isoformat(),
     }
 
+    if enrolment.enrolment_status == "REMOVED":
+        raise HTTPException(409, "Removed records are archived.")
+    if (enrolment.enrolment_status == "PENDING_REVIEW" or enrolment.validation_status == "REVIEW_REQUIRED") and payload.enrolment_status != "REMOVED":
+        raise HTTPException(409, "Allow or decline the additional course first.")
     if payload.enrolment_status is not None:
         enrolment.enrolment_status = payload.enrolment_status
     if payload.current_semester is not None:
@@ -195,6 +201,7 @@ def update_enrolment(
     if payload.dob is not None:
         enrolment.submitted_dob = payload.dob
 
+    admission_changed(db, enrolment, previous=prev["enrolment_status"])
     new_val = {
         "enrolment_status": enrolment.enrolment_status,
         "current_semester": enrolment.current_semester,
@@ -279,7 +286,7 @@ def download_csv_template():
 async def bulk_upload_students(
     file: UploadFile = File(...),
     institution_id: int | None = Query(default=None),
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
 ):
     inst = _resolve_target_institution(db, current_user, institution_id)
@@ -436,7 +443,7 @@ def list_correction_requests(
 def review_correction_request(
     correction_id: int,
     payload: CorrectionReviewRequest,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
 ):
     cr = db.get(CorrectionRequest, correction_id)
@@ -454,13 +461,15 @@ def review_correction_request(
             detail="Cannot review correction requests outside your institution.",
         )
 
+    if enrolment.enrolment_status == "REMOVED":
+        raise HTTPException(409, "This enrolment has been archived.")
     prev = {"status": cr.status, "submitted_name": enrolment.submitted_name}
     if payload.decision == "APPROVED":
         if cr.requested_field == "full_name":
             enrolment.submitted_name = cr.requested_value.strip()
             identity.full_name = cr.requested_value.strip()
         elif cr.requested_field == "dob":
-            parsed_dob = datetime.strptime(cr.requested_value.strip(), "%Y-%m-%d").date()
+            parsed_dob = parse_correction_dob(cr.requested_value)
             enrolment.submitted_dob = parsed_dob
             identity.dob = parsed_dob
         elif cr.requested_field == "branch":
@@ -468,6 +477,7 @@ def review_correction_request(
                 f"{enrolment.mismatch_notes or ''} | Branch note: {cr.requested_value.strip()}"
             ).strip(" |")
 
+    notify(db, "CORRECTION", f"Correction request {payload.decision.lower()}.", student=identity.id)
     cr.status = payload.decision
     cr.reviewer_notes = payload.reviewer_notes.strip()
     cr.reviewed_by_user_id = current_user.id

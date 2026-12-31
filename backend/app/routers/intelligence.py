@@ -1,4 +1,4 @@
-"""Phase 3 Intelligence endpoints: Anomalies, Quality Comparison, Predictive & NL Analytics."""
+"""Anomaly and institution quality reporting."""
 
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -11,20 +11,16 @@ from app.models.intelligence import AnomalyRecord
 from app.models.user import User
 from app.services.anomaly_service import list_anomalies, scan_and_persist_anomalies
 from app.services.audit_service import record_audit_event
-from app.services.nl_analytics_service import execute_nl_analytics_query
-from app.services.predictive_service import compute_predictive_analytics
+from app.services.admissions import notify
 from app.services.quality_service import get_all_institutions_quality_scores
 
 router = APIRouter(prefix="/intelligence", tags=["Phase 3 Intelligence"])
 
 
 class AnomalyUpdateRequest(BaseModel):
+    request_clarification: bool = False
     investigation_status: Literal["UNDER_REVIEW", "DISMISSED_EXPLAINED", "ESCALATED"]
     reviewer_notes: str = Field(min_length=3, max_length=1000)
-
-
-class NLQueryRequest(BaseModel):
-    question: str = Field(min_length=3, max_length=500)
 
 
 @router.post("/anomalies/scan")
@@ -74,10 +70,16 @@ def review_anomaly(
     if not anomaly:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Anomaly record not found.")
 
+    notes = payload.reviewer_notes.strip()
+    if len(notes) < 3 or (payload.request_clarification and payload.investigation_status != "UNDER_REVIEW"):
+        raise HTTPException(422, "Provide review notes and use Under review for clarification requests.")
     prev = {"investigation_status": anomaly.investigation_status}
     anomaly.investigation_status = payload.investigation_status
     anomaly.reviewer_notes = payload.reviewer_notes.strip()
     anomaly.reviewed_by_user_id = current_user.id
+    if payload.request_clarification:
+        notify(db, "CLARIFICATION", f"Finding #{anomaly.id} · {anomaly.category.replace('_', ' ').lower()} · {notes}",
+               institution=anomaly.institution_id)
 
     record_audit_event(
         db,
@@ -85,7 +87,7 @@ def review_anomaly(
         actor_role=current_user.role,
         entity_type="ANOMALY",
         entity_id=anomaly.id,
-        action="ANOMALY_REVIEWED",
+        action="CLARIFICATION_REQUESTED" if payload.request_clarification else "ANOMALY_REVIEWED",
         reason=payload.reviewer_notes.strip(),
         previous_value=prev,
         new_value={"investigation_status": anomaly.investigation_status},
@@ -108,20 +110,3 @@ def national_quality_scores(
     return ok_response(get_all_institutions_quality_scores(db))
 
 
-@router.get("/predictive-analytics")
-def predictive_analytics(
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
-    db: Session = Depends(get_db),
-):
-    scoped_inst = current_user.institution_id if current_user.role == "INSTITUTION_ADMIN" else None
-    return ok_response(compute_predictive_analytics(db, institution_id=scoped_inst))
-
-
-@router.post("/nl-query")
-def nl_analytics_assistant(
-    payload: NLQueryRequest,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
-    db: Session = Depends(get_db),
-):
-    result = execute_nl_analytics_query(db, user=current_user, question=payload.question)
-    return ok_response(result)

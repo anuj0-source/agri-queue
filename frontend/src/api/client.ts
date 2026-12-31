@@ -66,3 +66,14 @@ export async function downloadFile(path: string, filename: string): Promise<void
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+// Follow server pagination so a bulk import cannot hide pending decisions.
+export async function listAll<T>(path: string): Promise<ApiEnvelope<T[]>> {
+  const result = await apiRequest<T[]>(path + '?page_size=100');
+  for (let page = 2; result.data.length < Number(result.meta.total); page++) {
+    const more = await apiRequest<T[]>(path + '?page_size=100&page=' + page);
+    if (!more.data.length) break;
+    result.data.push(...more.data);
+  }
+  return result;
+}

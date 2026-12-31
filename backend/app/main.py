@@ -12,7 +12,8 @@ from app.core.responses import error_response, ok_response
 from app.models import *  # noqa: F401, F403 - register models
 from app.routers import analytics, auth, enrolments, institutions, intelligence, validation, wallet
 from app.seed import seed_initial_data
-from app.routers import documents
+from app.routers import activity
+from app.services.admissions import initialize_existing_alerts
 
 settings = get_settings()
 
@@ -23,6 +24,7 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         seed_initial_data(db)
+        initialize_existing_alerts(db)
     finally:
         db.close()
     yield
@@ -77,7 +79,7 @@ def health_check():
 
 
 app.include_router(auth.router, prefix="/api/v1")
-app.include_router(documents.router, prefix="/api/v1")
+app.include_router(activity.router, prefix="/api/v1")
 app.include_router(institutions.router, prefix="/api/v1")
 app.include_router(enrolments.router, prefix="/api/v1")
 app.include_router(validation.router, prefix="/api/v1")

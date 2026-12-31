@@ -1,0 +1,105 @@
+.workspace {display:grid;grid-template-columns:232px minmax(0,1fr);min-height:100svh}
+.rail {background:white;position:sticky;top:0;height:100svh;display:flex;flex-direction:column;border-right:1px solid var(--hair);padding:0 16px;z-index:35}
+.rail-top {height:84px;display:flex;align-items:center;padding-inline:9px;justify-content:space-between;flex:none}
+.rail .wordmark {font-size:23px;gap:8px}.rail .wordmark svg{width:32px}
+.rail nav {padding:16px 0;flex:1;overflow:auto}
+.rail hr {margin:16px 12px;border-color:#edf0ed}
+.rail nav button,.rail-collapse {display:flex;align-items:center;gap:12px;width:100%;padding:12px 13px;font-size:14px;font-weight:500;color:#51635d;border-radius:7px;margin-bottom:3px;text-align:left}
+.rail nav svg {width:18px;height:18px;stroke-width:1.75;flex:none}
+.rail nav button:hover,.rail-collapse:hover {background:#f6f8f6;color:var(--pine)}
+.rail nav button[aria-current] {color:#0c5949;background:#e5f1eb;font-weight:650}
+.rail nav b {margin-left:auto;min-width:20px;text-align:center;font-size:12px;background:#fbeddc;color:#965327;border-radius:5px;padding:1px 4px}
+.rail-collapse {margin-bottom:12px;font-size:13px}
+.account {border-top:1px solid var(--hair);display:flex;align-items:center;gap:10px;padding:20px 5px}
+.account b {font-size:13px;background:#f1e5cb;color:#74552f;display:grid;place-items:center;border-radius:50%;width:36px;height:36px;flex:none}
+.account div {min-width:0;flex:1}
+.account strong,.account span {font-size:13px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account span {font-size:12px;color:var(--muted);margin-top:2px}
+.account button {color:#60746b;padding:6px}
+.mast {height:64px;display:flex;align-items:center;gap:16px;position:sticky;top:0;z-index:25;border-bottom:1px solid var(--hair);background:white;padding:0 clamp(20px,3.3vw,64px);font-size:14px;font-weight:550}
+.mast>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-right:auto}
+.mobile-toggle,.scrim {display:none}
+.content {max-width:1500px;margin:auto;padding:30px clamp(20px,3.3vw,64px) 48px}
+.page-heading {display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}
+.page-heading h1 {font-size:30px;font-weight:650;letter-spacing:-.045em;line-height:1.2}
+.page-heading time {font-size:13px;color:var(--muted)}
+.content h2,.content h3 {font-size:16px;letter-spacing:-.025em;font-weight:650;color:var(--ink)}
+.content h2.text-white,.content h3.text-white {color:white}
+.content :is(input:not([type=checkbox],[type=file],[type=radio]),select,textarea) {font-size:14px;min-height:39px;border-radius:7px;border:1px solid #d4dcd7;padding:8px 11px;background:white;max-width:100%;color:var(--ink)}
+.content :is(input,select,textarea):focus {outline:2px solid #b4d9ca;outline-offset:1px}
+.content label {font-size:13px;font-weight:550;color:#384c44}
+.content form {gap:16px}
+.content form>* {min-width:0}
+.content :is(th,td) {padding:14px 16px;vertical-align:middle}
+.content th {letter-spacing:.01em;text-transform:none;font-size:12px;font-weight:600;color:#54635d;background:#f7f9f7}
+.content td {font-size:13px;line-height:1.55}
+.content table {font-variant-numeric:tabular-nums}
+.content tbody tr:hover {background:#f8faf8}
+.content .font-mono {font:inherit;font-variant-numeric:tabular-nums}
+.content [class*="text-[11px]"] {font-size:12px}
+.content [class*="text-[10px]"] {font-size:11px}
+.content .overflow-x-auto {scrollbar-width:thin}
+.content .overflow-x-auto table {min-width:100%}
+.content [role=dialog] {background:#122c2659;z-index:50}
+.content .action svg {color:inherit}
+.content .flex-wrap>input {max-width:100%}
+.content .action:disabled {pointer-events:none}
+.content .space-y-6>* {min-width:0}
+.student-banner {background:#134c40;padding:28px;border-radius:12px;color:#fff;position:relative;overflow:hidden}
+.student-banner .campus {width:275px;left:auto;right:-24px;opacity:.32;filter:grayscale(1);mix-blend-mode:screen;z-index:0}
+.student-banner>div {position:relative;max-width:75%}
+.student-banner h2 {color:white;font:500 32px/1.2 var(--font-serif);margin:18px 0 8px}
+.student-banner p {font-size:14px;color:#e2ede7;line-height:1.6}
+.student-banner small {font-size:12px;letter-spacing:.04em;color:#e0eae2}
+@media(min-width:1001px){
+ .compact {grid-template-columns:78px minmax(0,1fr)}
+ .compact .rail nav :is(span,b),.compact .rail .wordmark span,.compact .account div {display:none}
+ .compact .account {flex-direction:column}.compact .rail button,.compact .rail-top{justify-content:center}
+}
+@media(max-width:1000px){
+ .workspace {display:block}
+ .mobile-toggle {display:grid;place-items:center;padding:5px}
+ .rail {display:none;position:fixed;left:0;top:0;width:min(285px,88vw)}
+ .mobile-open .rail {display:flex}
+ .rail-collapse{display:none}
+ .scrim {display:block;position:fixed;inset:0;background:#0f26215c;z-index:32}
+ .mast {gap:10px;padding-inline:16px}
+}
+@media(max-width:700px){
+ .content {padding:22px 15px 36px}
+ .page-heading h1 {font-size:25px}
+ .page-heading time {font-size:12px}
+ .page-heading {margin-bottom:18px}
+ .content .vs-card:is(.p-5,.p-6) {padding:16px}
+ .content input,.content select {max-width:100%}
+ .content :is(.flex-wrap,.grid)>* {min-width:0}
+ .content .action {white-space:normal}
+ .content .text-xs {overflow-wrap:anywhere}
+ .content th,.content td {padding:12px}
+ .student-banner {padding:21px}
+ .student-banner .campus {width:185px}
+ .student-banner>div{max-width:95%}
+ .student-banner h2 {font-size:26px}
+}
+.content form select {min-width:0}
+.content .status {max-width:100%}
+.content .vs-card {min-width:0}
+@media(max-width:430px) {
+  .content .vs-card .flex:has(>.status) {flex-wrap:wrap}
+  .page-heading time {display:none}
+  .content .vs-card .flex:has(>button) {flex-wrap:wrap}
+  .content .vs-card :is(input,select,textarea) {min-width:0}
+  .content .grid {grid-auto-columns:minmax(0,1fr)}
+  .content [role=dialog] {padding:8px}
+  .content [role=dialog] .p-6 {padding:14px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .content {animation:appear .18s ease-out}
+  @keyframes appear {from {opacity:.6} to {opacity:1}}
+}
+@media(max-width:700px) {
+ .content [role=dialog] .vs-card > div:first-child:has([aria-label="Close timeline dialog"]) {flex-wrap:nowrap;padding:14px;align-items:flex-start}
+ .content [role=dialog] [aria-label="Close timeline dialog"] {flex:none}
+ .content [role=dialog] h3.truncate,.content [role=dialog] p.truncate {white-space:normal;overflow-wrap:anywhere}
+ .content [role=dialog] h3.truncate {font-size:14px}
+}

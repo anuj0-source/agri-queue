@@ -1,3 +1,4 @@
+import { Timeline } from './Timeline';
 import { useEffect, useState } from 'react';
 import { AlertCircle, History, ShieldCheck, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
@@ -11,7 +12,7 @@ export function StudentHistoryPanel({
   student: EnrolmentRecord;
   onClose: () => void;
 }) {
-  const [verHistory, setVerHistory] = useState<VerificationHistoryData | null>(null);
+  const [attempts, setAttempts] = useState<VerificationHistoryData['attempts']>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function StudentHistoryPanel({
     ])
       .then(([vh, ae]) => {
         if (!cancelled) {
-          setVerHistory(vh.data);
+          setAttempts(vh.data.attempts.filter(a => !a.is_mock));
           setAuditEvents(ae.data);
           setError(null);
         }
@@ -59,7 +60,7 @@ export function StudentHistoryPanel({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Verification and Audit Timeline for ${student.full_name}`}
+      aria-label={`Student history for ${student.full_name}`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-4"
       onClick={onClose}
     >
@@ -67,14 +68,14 @@ export function StudentHistoryPanel({
         className="vs-card w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border-blue-200"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 bg-[#F4F8FF] shrink-0">
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 bg-[#f5f8f5] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="h-9 w-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
               <History className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-bold text-[#0B2A6B] truncate">
-                Verification &amp; Audit Timeline — {student.full_name} ({student.masked_apaar})
+              <h3 className="text-sm font-bold text-[#172f29] truncate">
+                Student history — {student.full_name} ({student.masked_apaar})
               </h3>
               <p className="text-[11px] text-slate-500 truncate">
                 {student.course_name} ({student.branch}) • Roll ID {student.institution_student_id}
@@ -92,6 +93,7 @@ export function StudentHistoryPanel({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-4">
+          <Timeline identity={student.student_identity_id} />
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -104,39 +106,35 @@ export function StudentHistoryPanel({
               Loading verification &amp; audit logs...
             </p>
           ) : (
-            <div className="grid lg:grid-cols-2 gap-5 text-xs">
-              <div className="space-y-2.5">
-                <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-teal-600" /> APAAR Verification Attempts
+            <div className={attempts.length ? "grid lg:grid-cols-2 gap-5 text-xs" : "text-xs"}>
+              {attempts.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4 text-teal-600" /> APAAR Verification Attempts
+                  </div>
+                  {attempts.map((a) => (
+                      <div key={a.id} className="rounded-xl bg-[#f5f8f5] border border-[#dee6e0] p-3.5 space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-900">{a.provider_name}</span>
+                          <StatusBadge status={a.outcome} />
+                        </div>
+                        <p className="text-slate-600">{a.details?.message}</p>
+                        <div className="text-[10px] text-slate-400">
+                          {new Date(a.attempted_at).toLocaleString()}
+                        </div>
+                      </div>
+                  ))}
                 </div>
-                {verHistory?.attempts.length ? (
-                  verHistory.attempts.map((a) => (
-                    <div key={a.id} className="rounded-xl bg-[#F4F8FF] border border-[#DCE6F5] p-3.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">{a.provider_name}</span>
-                        <StatusBadge status={a.outcome} />
-                      </div>
-                      <p className="text-slate-600">{a.details?.message}</p>
-                      <div className="text-[10px] text-slate-400">
-                        {new Date(a.attempted_at).toLocaleString()}
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-slate-500 rounded-xl border border-slate-200 p-3">
-                    No verification attempts recorded.
-                  </p>
-                )}
-              </div>
+              )}
 
               <div className="space-y-2.5">
-                <div className="font-bold text-slate-800">Tamper-Evident Audit Events</div>
+                <div className="font-bold text-slate-800">Audit events</div>
                 {auditEvents.length ? (
                   auditEvents.map((ev) => (
                     <div key={ev.sequence_no} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-slate-900">
-                          #{ev.sequence_no} • {ev.action}
+                          #{ev.sequence_no} • {ev.action.toLowerCase().replaceAll('_',' ')}
                         </span>
                         <StatusBadge status={ev.actor_role} />
                       </div>

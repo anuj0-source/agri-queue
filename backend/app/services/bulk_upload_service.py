@@ -14,6 +14,7 @@ from app.models.student import DuplicateFlag, Enrolment, StudentIdentity
 from app.models.upload import BulkUploadBatch
 from app.models.user import User
 from app.services.apaar_validation import validate_apaar_format
+from app.services.admissions import admission_changed
 from app.services.audit_service import record_audit_event
 from app.services.enrolment_service import EnrolmentValidationError, create_enrolment_record
 
@@ -162,6 +163,8 @@ def process_bulk_upload(
             admission_date = _parse_date(row.get("admission_date"), "admission_date")
             admission_year = int(str(row.get("admission_year") or "").strip())
             current_semester = int(str(row.get("current_semester") or "1").strip() or "1")
+            if not 1 <= current_semester <= 12:
+                raise ValueError("Semester must be between 1 and 12.")
             full_name = str(row.get("full_name") or "").strip()
             if len(full_name) < 2:
                 raise ValueError("Student full_name is required.")
@@ -207,6 +210,12 @@ def process_bulk_upload(
             )
 
             if existing_enr is not None and existing_identity is not None:
+                if existing_enr.enrolment_status in ("REMOVED", "PENDING_REVIEW") or existing_enr.validation_status == "REVIEW_REQUIRED":
+                    raise ValueError("Archived or pending enrolment cannot be overwritten by upload.")
+                if row.get("current_semester") in ("", None):
+                    current_semester = existing_enr.current_semester
+                if row.get("enrolment_status") in ("", None):
+                    enrolment_status = existing_enr.enrolment_status
                 touched_enrolment_ids.add(existing_enr.id)
                 name_conflict = existing_enr.submitted_name.strip().lower() != full_name.lower()
                 dob_conflict = existing_enr.submitted_dob != dob
@@ -243,7 +252,16 @@ def process_bulk_upload(
 
                 adm_cat = str(row.get("admission_category") or existing_enr.admission_category).strip().upper()
                 seat_cat = str(row.get("seat_category") or existing_enr.seat_category).strip().upper()
+                category_changed = existing_enr.seat_category != seat_cat
+                flags = {}
+                for key, category in (("is_nri", "NRI"), ("is_oci", "OCI"), ("is_foreign_national", "FN"),
+                                      ("is_supernumerary", "SUPERNUMERARY")):
+                    default = getattr(existing_enr, key) if not category_changed else seat_cat == category
+                    flags[key] = _parse_bool(row.get(key), default) if row.get(key) not in (None, "") else default
+                flags["is_supernumerary"] = seat_cat != "REGULAR" or any(flags.values())
+                seat_changed = any(getattr(existing_enr, k) != v for k, v in flags.items())
                 changed = (
+                    seat_changed or
                     existing_enr.enrolment_status != enrolment_status
                     or existing_enr.current_semester != current_semester
                     or existing_enr.admission_category != adm_cat
@@ -277,7 +295,13 @@ def process_bulk_upload(
                 existing_enr.current_semester = current_semester
                 existing_enr.admission_category = adm_cat
                 existing_enr.seat_category = seat_cat
+                for key, value in flags.items():
+                    setattr(existing_enr, key, value)
                 existing_enr.batch_id = batch.id
+                stats = admission_changed(db, existing_enr, previous=prev_state["enrolment_status"],
+                                          seat_changed=category_changed or seat_changed)
+                if existing_enr.enrolment_status == "ACTIVE" and stats["potential_excess"]:
+                    intake_warning_count += 1
                 updated_records += 1
                 processed_count += 1
 
@@ -291,7 +315,7 @@ def process_bulk_upload(
                     reason=f"Reconciled from bulk upload '{filename}'.",
                     previous_value=prev_state,
                     new_value={
-                        "enrolment_status": enrolment_status,
+                        "enrolment_status": existing_enr.enrolment_status,
                         "current_semester": current_semester,
                     },
                 )

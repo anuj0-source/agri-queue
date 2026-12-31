@@ -54,20 +54,6 @@ def _upsert_anomaly(
     return record
 
 
-def flag_card_mismatch(db: Session, enrolment: Enrolment, review_id: int, version: int, checks: dict):
-    """Retain historical review evidence, without the scan, OCR text or full identity."""
-    return _upsert_anomaly(
-        db, fingerprint=f"CARD:{review_id}:{version}", institution_id=enrolment.institution_id,
-        category="CARD_DATA_MISMATCH", severity="MEDIUM",
-        affected_records=[f"Enrolment #{enrolment.id}"],
-        reason="A submitted card differed from enrolment data. OCR can misread a scan.",
-        evidence={"review_id": review_id, "submission_version": version, "fields": [
-            key for key, value in checks.items() if value == "MISMATCH"
-        ]},
-        recommended_investigation="Check the latest institution review and corrected submissions.",
-    )
-
-
 def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
     """Run all rule-based anomaly checks across institutions and persist findings."""
     findings: list[AnomalyRecord] = []
@@ -242,6 +228,7 @@ def list_anomalies(
             "institution_name": inst.name,
             "aicte_code": inst.aicte_code,
             "category": a.category,
+            "course_id": int(a.fingerprint.split(":")[-1]) if a.fingerprint.startswith(("EXCESS:", "WITHDRAWAL:")) else None,
             "severity": a.severity,
             "affected_records": json.loads(a.affected_records_json),
             "reason": a.reason,

@@ -32,7 +32,7 @@ class InstitutionUpdate(BaseModel):
 
 
 class InstitutionStatusUpdate(BaseModel):
-    approval_status: Literal["PENDING", "APPROVED", "SUSPENDED"]
+    approval_status: Literal["PENDING", "APPROVED", "SUSPENDED", "REMOVED"]
     reason: str = Field(min_length=3, max_length=500)
 
 

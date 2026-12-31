@@ -20,6 +20,7 @@ from app.schemas.institution import (
     InstitutionStatusUpdate,
     InstitutionUpdate,
 )
+from app.services.admissions import notify, check_capacity
 from app.services.audit_service import record_audit_event
 from app.services.intake_service import get_institution_intake_summary
 from app.services.quality_service import compute_institution_quality_score
@@ -243,7 +244,16 @@ def update_institution_status(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Institution not found.")
 
     prev_status = inst.approval_status
+    if prev_status == "REMOVED":
+        raise HTTPException(409, "Removed institutions are archived.")
     inst.approval_status = payload.approval_status
+    if inst.approval_status == "REMOVED":
+        for e in db.scalars(select(Enrolment).where(Enrolment.institution_id == inst.id,
+                Enrolment.enrolment_status.in_(("ACTIVE", "PENDING_REVIEW", "SUSPENDED")))):
+            e.enrolment_status = "REMOVED"
+            notify(db, "INSTITUTION_REMOVED", f"{inst.name} was removed by AICTE.", student=e.student_identity_id)
+    notify(db, "INSTITUTION_STATUS", f"{inst.name} is now {inst.approval_status.lower()}.", institution=inst.id)
+    notify(db, "SYNC", "")
     record_audit_event(
         db,
         actor_user_id=current_user.id,
@@ -283,7 +293,7 @@ def list_courses(
 def create_course(
     institution_id: int,
     payload: CourseCreate,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
 ):
     _ensure_institution_access(current_user, institution_id)
@@ -329,6 +339,7 @@ def create_course(
             "permitted_supernumerary": course.permitted_supernumerary,
         },
     )
+    notify(db, "SYNC", "")
     db.commit()
     db.refresh(course)
     return ok_response(CourseOut.model_validate(course).model_dump())
@@ -339,7 +350,7 @@ def update_course(
     institution_id: int,
     course_id: int,
     payload: CourseUpdate,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
+    current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
 ):
     _ensure_institution_access(current_user, institution_id)
@@ -353,6 +364,7 @@ def update_course(
     }
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(course, field, value)
+    check_capacity(db, course)
 
     record_audit_event(
         db,
@@ -365,6 +377,7 @@ def update_course(
         previous_value=prev,
         new_value=payload.model_dump(exclude_none=True),
     )
+    notify(db, "SYNC", "")
     db.commit()
     db.refresh(course)
     return ok_response(CourseOut.model_validate(course).model_dump())

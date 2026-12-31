@@ -1,17 +1,15 @@
 """Idempotent realistic seed data for VIDYA-SETU development & demonstration."""
 
-from datetime import date, datetime, timedelta, timezone
-import hashlib
-import json
+from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from app.core.security import hash_password
 from app.models.institution import Course, Institution
 from app.models.student import StudentIdentity
 from app.models.user import User
-from app.models.document import SandboxIdentity
+from app.models.sandbox import SandboxIdentity
 from app.integrations.apaar_provider import SANDBOX_FIXTURES
-from app.models.wallet import VerificationToken, VerifierAccessLog
+
 from app.services.audit_service import record_audit_event
 from app.services.enrolment_service import create_enrolment_record
 
@@ -238,39 +236,7 @@ def seed_initial_data(db: Session) -> None:
                 student_identity_id=aarav_identity.id,
             )
         )
-        demo_raw_token = "vidya-demo-aarav-2026"
-        demo_token = VerificationToken(
-            student_identity_id=aarav_identity.id,
-            token_hash=hashlib.sha256(demo_raw_token.encode("utf-8")).hexdigest(),
-            token_preview=demo_raw_token[:8] + "...",
-            audience="EMPLOYER",
-            consented_fields_json=json.dumps(
-                [
-                    "full_name",
-                    "masked_apaar",
-                    "institution_name",
-                    "course_name",
-                    "branch",
-                    "admission_year",
-                    "enrolment_status",
-                    "apaar_verification_status",
-                ]
-            ),
-            expires_at=datetime.now(timezone.utc) + timedelta(days=30),
-        )
-        db.add(demo_token)
-        db.flush()
-        db.add(
-            VerifierAccessLog(
-                token_id=demo_token.id,
-                verifier_label="TCS Campus Recruitment Desk",
-                accessed_fields_json=json.dumps(
-                    ["admission_year", "branch", "course_name", "enrolment_status", "full_name", "institution_name"]
-                ),
-            )
-        )
-
-    # Seed 2024-25 and 2025-26 historical cohorts for predictive & 3-year trend analytics
+    # Seed 2024-25 and 2025-26 historical cohorts for reporting
     piet_cse_24 = Course(
         institution_id=inst_piet.id,
         course_name="B.Tech",

@@ -90,6 +90,7 @@ def get_national_intake_compliance(db: Session) -> list[dict[str, Any]]:
     rows = db.execute(
         select(Course, Institution)
         .join(Institution, Course.institution_id == Institution.id)
+        .where(Institution.approval_status != "REMOVED")
         .order_by(Institution.name.asc(), Course.course_name.asc())
     ).all()
     summary = []

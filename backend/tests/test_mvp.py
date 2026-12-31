@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.core.rate_limit import check_rate_limit, reset_rate_limits
 from app.integrations.apaar_provider import OfficialAPAARProvider, get_apaar_provider
 from app.models.audit import AuditEvent
-from app.models.wallet import VerificationToken
+
 from app.services.apaar_validation import validate_apaar_format
 from app.services.audit_service import verify_audit_chain
 from tests.conftest import auth_headers
@@ -251,7 +251,7 @@ def test_audit_hash_chain_and_tamper_detection(client, db_session):
     assert tamper_check["broken_sequence_no"] == first_event.sequence_no
 
 
-def test_student_wallet_qr_verification_and_quality_score(client):
+def test_student_wallet_and_quality_score(client):
     piet_headers = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
     q_resp = client.get("/api/v1/institutions/1/quality-score", headers=piet_headers)
     assert q_resp.status_code == 200
@@ -263,39 +263,6 @@ def test_student_wallet_qr_verification_and_quality_score(client):
     wallet_resp = client.get("/api/v1/student/wallet", headers=student_headers)
     assert wallet_resp.status_code == 200
     assert wallet_resp.json()["data"]["identity"]["masked_apaar"] == "XXXXXXXX0001"
-
-    # Student generates selective-consent QR token (excluding masked_apaar)
-    qr_resp = client.post(
-        "/api/v1/student/qr-tokens",
-        headers=student_headers,
-        json={
-            "audience": "EMPLOYER",
-            "consented_fields": ["full_name", "institution_name", "course_name", "enrolment_status"],
-            "expires_in_hours": 24,
-        },
-    )
-    assert qr_resp.status_code == 201
-    raw_token = qr_resp.json()["data"]["raw_token"]
-    token_id = qr_resp.json()["data"]["id"]
-
-    # External verifier resolves token and sees only consented fields
-    verify_resp = client.get(f"/api/v1/verify/{raw_token}?verifier_label=Acme%20Corp%20HR")
-    assert verify_resp.status_code == 200
-    disclosed = verify_resp.json()["data"]["disclosed_fields"]
-    assert disclosed["full_name"] == "Aarav Sharma"
-    assert "masked_apaar" not in disclosed
-    assert "apaar_verification_status" not in disclosed
-    assert verify_resp.json()["data"]["apaar_status_note"] == "APAAR verification status was not shared."
-
-    # Student sees verifier access log, then revokes token
-    wallet_after = client.get("/api/v1/student/wallet", headers=student_headers).json()["data"]
-    assert any(a["verifier_label"] == "Acme Corp HR" for a in wallet_after["verification_activity"])
-
-    rev_resp = client.delete(f"/api/v1/student/qr-tokens/{token_id}", headers=student_headers)
-    assert rev_resp.status_code == 200
-
-    # Revoked token is rejected
-    assert client.get(f"/api/v1/verify/{raw_token}").status_code == 410
 
 
 def test_phase2_apaar_history_batch_retry_and_sandbox_mismatch(client):
@@ -334,6 +301,43 @@ def test_phase2_apaar_history_batch_retry_and_sandbox_mismatch(client):
     )
     assert res.status_code == 201
     assert res.json()["data"]["enrolment"]["apaar_verification_status"] == "MISMATCH_FLAGGED"
+
+
+def test_dob_correction_dates(client, db_session):
+    from app.models.wallet import CorrectionRequest
+    from app.models.student import Enrolment
+
+    student = auth_headers(client, "aarav.sharma@student.vidyasetu.in", "Student@2026")
+    registrar = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
+    wallet = client.get("/api/v1/student/wallet", headers=student).json()["data"]
+    eid = wallet["enrolments"][0]["id"]
+
+    def submit(value):
+        return client.post("/api/v1/student/corrections", headers=student, json={
+            "enrolment_id": eid, "requested_field": "dob", "requested_value": value,
+            "notes": "Correct date of birth",
+        })
+
+    def approve(cid):
+        return client.patch(f"/api/v1/enrolments/corrections/{cid}", headers=registrar,
+                            json={"decision": "APPROVED", "reviewer_notes": "Verified date"})
+
+    cid = submit("2004-06-09").json()["data"]["id"]
+    # Simulate a pending request saved by the old free-text form.
+    request = db_session.get(CorrectionRequest, cid)
+    request.requested_value = "09/06/2004"
+    db_session.commit()
+    assert approve(cid).status_code == 200
+    assert db_session.get(Enrolment, eid).submitted_dob == date(2004, 6, 9)
+    assert client.get("/api/v1/student/wallet", headers=student).json()["data"]["identity"]["dob"] == "2004-06-09"
+    assert submit("31/02/2004").status_code == 422
+    cid = submit("10/06/2004").json()["data"]["id"]
+    request = db_session.get(CorrectionRequest, cid)
+    assert request.requested_value == "2004-06-10"
+    request.requested_value = "invalid"
+    db_session.commit()
+    assert approve(cid).status_code == 422
+    assert request.status == "OPEN"
 
 
 def test_phase2_student_correction_workflow_and_entity_audit(client):
@@ -387,17 +391,7 @@ def test_phase2_student_correction_workflow_and_entity_audit(client):
     assert any(ev["action"] == "CORRECTION_REQUEST_APPROVED" for ev in timeline)
 
 
-def test_phase2_qr_expiry_and_rate_limiter(client, db_session):
-    # Seeded demo token works directly
-    demo_verify = client.get("/api/v1/verify/vidya-demo-aarav-2026")
-    assert demo_verify.status_code == 200
-    assert demo_verify.json()["data"]["disclosed_fields"]["full_name"] == "Aarav Sharma"
-
-    # Expired token returns 410
-    token_obj = db_session.execute(select(VerificationToken).limit(1)).scalar_one()
-    token_obj.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
-    db_session.flush()
-    assert client.get("/api/v1/verify/vidya-demo-aarav-2026").status_code == 410
+def test_rate_limiter(client, db_session):
 
     # Rate limiter rejects requests exceeding threshold
     reset_rate_limits()
@@ -438,6 +432,38 @@ def test_phase3_anomaly_detection_scan_and_review(client):
     assert rev.json()["data"]["investigation_status"] == "UNDER_REVIEW"
 
 
+def test_review_notifications(client):
+    admin = auth_headers(client, "admin@aicte-india.org", "Aicte@2026")
+    piet = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
+    jsmt = auth_headers(client, "admin@jsmt.edu.in", "Inst@2026")
+    root = "/api/v1/intelligence/anomalies"
+    findings = client.post(root + "/scan", headers=admin).json()["data"]
+    excess = next(f for f in findings if f["category"] == "EXCESS_ENROLMENT")
+    assert excess["course_id"]
+    url = root + "/" + str(excess["id"])
+    body = dict(investigation_status="UNDER_REVIEW", reviewer_notes="Explain seat counts", request_clarification=True)
+    assert client.patch(url, headers=piet, json=body).status_code == 403
+    assert client.patch(url, headers=admin, json=body).status_code == 200
+
+    def inbox(headers):
+        return client.get("/api/v1/notifications", headers=headers).json()["data"]
+
+    assert "Explain seat counts" in inbox(piet)[0]["message"]
+    assert "Explain seat counts" not in str(inbox(jsmt))
+    flags = "/api/v1/validation/duplicates"
+    url = flags + "/" + str(client.get(flags, headers=admin).json()["data"][0]["id"])
+    body = dict(investigation_status="UNDER_REVIEW", investigator_notes="Check receipts", request_clarification=True)
+    assert client.patch(url, headers=admin, json=body).status_code == 200
+    for headers in (piet, jsmt):
+        assert "Check receipts" in inbox(headers)[0]["message"]
+    body = dict(investigation_status="RESOLVED_VALID", investigator_notes="Private reasoning")
+    assert client.patch(url, headers=admin, json=body).status_code == 200
+    for headers in (piet, jsmt):
+        assert "Private reasoning" not in str(inbox(headers))
+        assert "Private reasoning" not in client.get(flags, headers=headers).text
+        assert inbox(headers)[0]["kind"] == "FLAG_DECISION"
+
+
 def test_phase3_automated_data_reconciliation(client):
     piet_headers = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
 
@@ -470,82 +496,6 @@ def test_phase3_automated_data_reconciliation(client):
     assert rec["missing_from_batch"] >= 1
 
 
-def test_phase3_predictive_analytics_and_nl_assistant(client):
-    aicte_headers = auth_headers(client, "admin@aicte-india.org", "Aicte@2026")
-    piet_headers = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
-
-    pred = client.get("/api/v1/intelligence/predictive-analytics", headers=aicte_headers)
-    assert pred.status_code == 200
-    pdata = pred.json()["data"]
-    actuals = [p for p in pdata["timeline"] if p["data_type"] == "ACTUAL"]
-    predicted = [p for p in pdata["timeline"] if p["data_type"] == "PREDICTED"]
-    assert len(actuals) >= 3
-    assert len(predicted) == 2
-    assert all(p["lower_bound"] <= p["enrolments"] <= p["upper_bound"] for p in predicted)
-
-    # Test NL Analytics controlled templates
-    q_excess = client.post(
-        "/api/v1/intelligence/nl-query",
-        headers=aicte_headers,
-        json={"question": "Show institutions with potential excess enrolment"},
-    )
-    assert q_excess.status_code == 200
-    assert q_excess.json()["data"]["matched_template"] == "EXCESS_ENROLMENT"
-    assert len(q_excess.json()["data"]["rows"]) >= 1
-
-    q_rj = client.post(
-        "/api/v1/intelligence/nl-query",
-        headers=aicte_headers,
-        json={"question": "Which courses have the highest enrolment in Rajasthan?"},
-    )
-    assert q_rj.status_code == 200
-    assert q_rj.json()["data"]["matched_template"] == "REGIONAL_COURSE_DEMAND"
-    assert all(r["state"] == "Rajasthan" for r in q_rj.json()["data"]["rows"])
-
-    q_decline = client.post(
-        "/api/v1/intelligence/nl-query",
-        headers=aicte_headers,
-        json={"question": "Show institutions with declining enrolment over three academic years"},
-    )
-    assert q_decline.status_code == 200
-    assert q_decline.json()["data"]["matched_template"] == "DECLINING_ENROLMENT"
-    assert any("Jaipur" in r["institution"] for r in q_decline.json()["data"]["rows"])
-
-    # Institution-scoped NL query cannot return other institutions
-    q_piet = client.post(
-        "/api/v1/intelligence/nl-query",
-        headers=piet_headers,
-        json={"question": "Identify institutions with pending APAAR verifications"},
-    )
-    assert q_piet.status_code == 200
-    assert all("Pune" in r["institution"] for r in q_piet.json()["data"]["rows"])
-
-    # AICTE comparative quality scores
-    qs = client.get("/api/v1/intelligence/quality-scores", headers=aicte_headers)
-    assert qs.status_code == 200
-    assert len(qs.json()["data"]) == 3
-
-
-def test_revoke_all_tokens(client):
-    student_headers = auth_headers(client, "aarav.sharma@student.vidyasetu.in", "Student@2026")
-
-    # Issue 2 tokens, then revoke all at once
-    client.post(
-        "/api/v1/student/qr-tokens",
-        headers=student_headers,
-        json={"audience": "EMPLOYER", "consented_fields": ["full_name"], "expires_in_hours": 24},
-    )
-    client.post(
-        "/api/v1/student/qr-tokens",
-        headers=student_headers,
-        json={"audience": "HIGHER_EDUCATION", "consented_fields": ["full_name"], "expires_in_hours": 24},
-    )
-    rev_all = client.post("/api/v1/student/qr-tokens/revoke-all", headers=student_headers)
-    assert rev_all.status_code == 200
-    assert rev_all.json()["data"]["revoked_count"] >= 2
-    assert client.get("/api/v1/verify/vidya-demo-aarav-2026").status_code == 410
-
-
 def test_phase4_advanced_excel_and_executive_bundle_reports(client):
     aicte_headers = auth_headers(client, "admin@aicte-india.org", "Aicte@2026")
     piet_headers = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
@@ -568,7 +518,7 @@ def test_phase4_advanced_excel_and_executive_bundle_reports(client):
     assert wb["Institutions"].max_row >= 4
 
 
-def test_end_to_end_16_step_workflow(client):
+def test_end_to_end_workflow(client):
     aicte_headers = auth_headers(client, "admin@aicte-india.org", "Aicte@2026")
 
     # 1. AICTE registers a new institution with its admin account
@@ -639,7 +589,21 @@ def test_end_to_end_16_step_workflow(client):
     summary = up.json()["data"]["summary"]
     assert summary["successfully_processed"] == 4
     assert summary["invalid_records"] == 1
-    assert summary["intake_warnings"] >= 1
+    assert summary["intake_warnings"] == 0  # awaiting a decision on the fourth seat
+    inbox = "/api/v1/notifications"
+    def kinds(headers):
+        return [n["kind"] for n in client.get(inbox, headers=headers).json()["data"]]
+    assert "MULTIPLE_COURSES" in kinds(cit_headers)
+    assert "MULTIPLE_ALLOWED" not in kinds(aicte_headers)
+    pending = client.get("/api/v1/enrolments?enrolment_status=PENDING_REVIEW", headers=cit_headers).json()["data"]
+    assert len(pending) == 1
+    path = "/api/v1/enrolments/" + str(pending[0]["id"])
+    assert client.patch(path, headers=cit_headers, json={"enrolment_status":"ACTIVE","reason":"Skip review"}).status_code == 409
+    assert client.post(path+"/decision", headers=aicte_headers, json={"allow":True}).status_code == 403
+    assert client.post(path+"/decision", headers=cit_headers, json={"allow":True}).status_code == 200
+    assert client.post(path+"/decision", headers=cit_headers, json={"allow":True}).status_code == 409
+    assert "MULTIPLE_ALLOWED" in kinds(aicte_headers)
+    assert "INTAKE" in kinds(aicte_headers)
 
     # 10-12. AICTE sees updated overview, runs anomaly scan, investigates, and verifies audit chain
     ov = client.get("/api/v1/analytics/national-overview", headers=aicte_headers).json()["data"]
@@ -648,17 +612,6 @@ def test_end_to_end_16_step_workflow(client):
     assert any(a["institution_id"] == inst_id and a["category"] == "EXCESS_ENROLMENT" for a in scan)
     assert client.get("/api/v1/analytics/audit-verify-chain", headers=aicte_headers).json()["data"]["valid"] is True
 
-    # 13-15. Student accesses wallet, issues QR token, employer verifies consented fields
-    stu_headers = auth_headers(client, "aarav.sharma@student.vidyasetu.in", "Student@2026")
-    qr = client.post(
-        "/api/v1/student/qr-tokens",
-        headers=stu_headers,
-        json={"audience": "EMPLOYER", "consented_fields": ["full_name", "institution_name", "enrolment_status"], "expires_in_hours": 24},
-    )
-    assert qr.status_code == 201
-    ver = client.get(f"/api/v1/verify/{qr.json()['data']['raw_token']}")
-    assert ver.status_code == 200
-    assert ver.json()["data"]["disclosed_fields"]["full_name"] == "Aarav Sharma"
 
     # 16. AICTE exports multi-sheet analytical report
     rep = client.get("/api/v1/analytics/reports/export?report_type=executive_bundle&format=xlsx", headers=aicte_headers)

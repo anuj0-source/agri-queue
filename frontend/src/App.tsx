@@ -12,10 +12,6 @@ const InstitutionDashboard = lazy(() =>
 const StudentWalletView = lazy(() =>
   import('./components/StudentWalletView').then((m) => ({ default: m.StudentWalletView }))
 );
-const VerificationPortal = lazy(() =>
-  import('./components/VerificationPortal').then((m) => ({ default: m.VerificationPortal }))
-);
-
 function RouteLoader() {
   return (
     <div
@@ -31,12 +27,6 @@ function RouteLoader() {
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [verifierMode, setVerifierMode] = useState<{ active: boolean; token: string }>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get('verify') || '';
-    return { active: Boolean(token), token };
-  });
-
   useEffect(() => {
     async function restoreSession() {
       const token = getStoredToken();
@@ -61,17 +51,6 @@ export function App() {
     setUser(null);
   }
 
-  if (verifierMode.active) {
-    return (
-      <Suspense fallback={<RouteLoader />}>
-        <VerificationPortal
-          initialToken={verifierMode.token}
-          onBackToLogin={() => setVerifierMode({ active: false, token: '' })}
-        />
-      </Suspense>
-    );
-  }
-
   if (checkingSession) {
     return <RouteLoader />;
   }
@@ -80,7 +59,6 @@ export function App() {
     return (
       <LoginView
         onLoginSuccess={setUser}
-        onOpenVerifierPortal={() => setVerifierMode({ active: true, token: '' })}
       />
     );
   }
@@ -95,13 +73,7 @@ export function App() {
         <StudentWalletView
           user={user}
           onLogout={handleLogout}
-          onOpenVerificationToken={(rawToken) =>
-            setVerifierMode({ active: true, token: rawToken })
-          }
         />
-      )}
-      {user.role === 'VERIFIER' && (
-        <VerificationPortal initialToken="" onBackToLogin={handleLogout} />
       )}
     </Suspense>
   );

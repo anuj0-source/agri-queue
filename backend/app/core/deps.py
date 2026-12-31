@@ -36,6 +36,7 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account is inactive or does not exist.",
         )
+    ensure_access(user)
     return user
 
 
@@ -51,3 +52,11 @@ def require_roles(*allowed_roles: str):
         return current_user
 
     return _role_guard
+
+def ensure_access(user: User):
+    if user.role not in ("AICTE_ADMIN", "STUDENT", "INSTITUTION_ADMIN"):
+        raise HTTPException(403, "Account role is unavailable.")
+    if user.role == "INSTITUTION_ADMIN" and (
+        not user.institution or user.institution.approval_status != "APPROVED"
+    ):
+        raise HTTPException(403, "Institution access is suspended or unavailable.")

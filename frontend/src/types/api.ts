@@ -13,7 +13,7 @@ export interface UserProfile {
   id: number;
   email: string;
   full_name: string;
-  role: 'AICTE_ADMIN' | 'INSTITUTION_ADMIN' | 'STUDENT' | 'VERIFIER';
+  role: 'AICTE_ADMIN' | 'INSTITUTION_ADMIN' | 'STUDENT';
   institution_id: number | null;
   institution_name: string | null;
   institution_status: string | null;
@@ -31,7 +31,7 @@ export interface Institution {
   address: string;
   contact_email: string;
   contact_phone: string;
-  approval_status: 'PENDING' | 'APPROVED' | 'SUSPENDED';
+  approval_status: 'PENDING' | 'APPROVED' | 'SUSPENDED' | 'REMOVED';
   course_count?: number;
   active_enrolments?: number;
   total_permitted_intake?: number;
@@ -91,7 +91,8 @@ export interface EnrolmentRecord {
   academic_year: string;
   admission_year: number;
   current_semester: number;
-  enrolment_status: 'ACTIVE' | 'WITHDRAWN' | 'COMPLETED' | 'SUSPENDED';
+  enrolment_status: 'ACTIVE' | 'WITHDRAWN' | 'COMPLETED' | 'SUSPENDED' | 'PENDING_REVIEW' | 'REMOVED';
+  study_year: number;
   admission_date: string;
   admission_category: string;
   seat_category: string;
@@ -149,6 +150,7 @@ export interface BulkBatchItem {
 }
 
 export interface DuplicateFlag {
+  referred?: boolean;
   id: number;
   masked_apaar: string;
   flag_type: 'CROSS_INSTITUTION' | 'INTRA_INSTITUTION' | 'IDENTITY_CONFLICT';
@@ -237,6 +239,7 @@ export interface InstitutionQualitySummary extends QualityScoreData {
 }
 
 export interface AnomalyItem {
+  course_id: number | null;
   id: number;
   institution_id: number;
   institution_name: string;
@@ -250,46 +253,6 @@ export interface AnomalyItem {
   investigation_status: 'OPEN' | 'UNDER_REVIEW' | 'DISMISSED_EXPLAINED' | 'ESCALATED';
   reviewer_notes: string | null;
   detected_at: string;
-}
-
-export interface PredictiveAnalyticsData {
-  timeline: Array<{
-    academic_year: string;
-    data_type: 'ACTUAL' | 'PREDICTED';
-    is_predicted: boolean;
-    enrolments: number;
-    lower_bound: number;
-    upper_bound: number;
-  }>;
-  course_forecasts: Array<{
-    course_name: string;
-    latest_actual_year: string;
-    latest_actual: number;
-    forecast_year: string;
-    predicted_demand: number;
-    lower_bound: number;
-    upper_bound: number;
-    trend: string;
-  }>;
-  regional_forecasts: Array<{
-    state: string;
-    latest_actual: number;
-    forecast_year: string;
-    predicted_enrolments: number;
-    lower_bound: number;
-    upper_bound: number;
-  }>;
-  methodology_note: string;
-}
-
-export interface NLQueryResult {
-  question: string;
-  matched_template: string;
-  answer_summary: string;
-  columns: string[];
-  rows: Array<Record<string, string | number>>;
-  chart_series: Array<{ label: string; value: number }>;
-  safety_notice: string;
 }
 
 export interface StudentWalletData {
@@ -332,21 +295,6 @@ export interface StudentWalletData {
     details: { message?: string; recommended_status?: string; is_mock?: boolean };
     attempted_at: string;
   }>;
-  qr_tokens: Array<{
-    id: number;
-    token_preview: string;
-    audience: string;
-    consented_fields: string[];
-    expires_at: string;
-    revoked_at: string | null;
-    created_at: string;
-  }>;
-  verification_activity: Array<{
-    id: number;
-    verifier_label: string;
-    accessed_fields: string[];
-    accessed_at: string;
-  }>;
   correction_requests: Array<{
     id: number;
     requested_field: string;
@@ -356,7 +304,7 @@ export interface StudentWalletData {
     reviewer_notes: string | null;
     created_at: string;
   }>;
-  wallet_notice: string;
+
 }
 
 export interface CorrectionItem {
@@ -389,31 +337,3 @@ export interface VerificationHistoryData {
   }>;
 }
 
-export interface QrTokenCreated {
-  id: number;
-  raw_token: string;
-  verification_path: string;
-  audience: string;
-  consented_fields: string[];
-  expires_at: string;
-}
-
-export interface VerificationPortalResult {
-  verified_record: boolean;
-  audience: string;
-  expires_at: string;
-  disclosed_fields: Record<string, string | number | null>;
-  apaar_status_note: string;
-}
-
-export interface ApaarProviderStatus {
-  provider_mode: string;
-  provider_name: string;
-  is_mock: boolean;
-  official_gateway_configured: boolean;
-  base_url_configured: boolean;
-  api_key_configured: boolean;
-  client_id_configured: boolean;
-  gateway_host: string | null;
-  verify_path: string;
-}

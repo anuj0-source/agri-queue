@@ -27,15 +27,15 @@ def national_overview(
     current_user: User = Depends(require_roles("AICTE_ADMIN")),
     db: Session = Depends(get_db),
 ):
-    total_institutions = db.execute(select(func.count(Institution.id))).scalar_one()
+    total_institutions = db.execute(select(func.count(Institution.id)).where(Institution.approval_status != "REMOVED")).scalar_one()
     approved_institutions = db.execute(
         select(func.count(Institution.id)).where(Institution.approval_status == "APPROVED")
     ).scalar_one()
-    total_enrolments = db.execute(select(func.count(Enrolment.id))).scalar_one()
+    total_enrolments = db.execute(select(func.count(Enrolment.id)).where(Enrolment.enrolment_status != "REMOVED")).scalar_one()
     active_enrolments = db.execute(
         select(func.count(Enrolment.id)).where(Enrolment.enrolment_status == "ACTIVE")
     ).scalar_one()
-    unique_students = db.execute(select(func.count(StudentIdentity.id))).scalar_one()
+    unique_students = db.execute(select(func.count(func.distinct(Enrolment.student_identity_id))).where(Enrolment.enrolment_status != "REMOVED")).scalar_one()
 
     officially_verified_apaar = db.execute(
         select(func.count(StudentIdentity.id)).where(
@@ -66,7 +66,8 @@ def national_overview(
             func.count(func.distinct(Institution.id)),
             func.count(Enrolment.id),
         )
-        .outerjoin(Enrolment, Enrolment.institution_id == Institution.id)
+        .outerjoin(Enrolment, (Enrolment.institution_id == Institution.id) & (Enrolment.enrolment_status == "ACTIVE"))
+        .where(Institution.approval_status != "REMOVED")
         .group_by(Institution.state)
         .order_by(func.count(Enrolment.id).desc())
     ).all()
@@ -77,6 +78,8 @@ def national_overview(
             Course.course_name,
             func.coalesce(func.sum(Course.approved_intake + Course.permitted_supernumerary), 0),
         )
+        .join(Institution, Institution.id == Course.institution_id)
+        .where(Institution.approval_status != "REMOVED")
         .group_by(Course.course_name)
     ).all()
     course_enrol_counts = dict(

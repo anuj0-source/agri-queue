@@ -11,7 +11,7 @@ def utc_now() -> datetime:
 
 
 class User(Base):
-    """Platform user account supporting AICTE Admin, Institution Admin, Student, and Verifier roles."""
+    """Platform user account supporting AICTE Admin, Institution Admin and Student roles."""
 
     __tablename__ = "users"
 

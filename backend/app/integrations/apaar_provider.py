@@ -15,7 +15,7 @@ from typing import Any, Protocol
 from urllib.parse import urlparse
 import httpx
 from sqlalchemy.orm import Session
-from app.models.document import SandboxIdentity
+from app.models.sandbox import SandboxIdentity
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,7 @@ from app.models.institution import Course, Institution
 from app.models.student import Enrolment, StudentIdentity
 from app.models.user import User
 from app.services.apaar_validation import run_provider_verification, validate_apaar_format
+from app.services.admissions import admission_changed, study_year
 from app.services.audit_service import record_audit_event
 from app.services.duplicate_service import detect_and_flag_duplicates
 from app.services.intake_service import compute_course_intake_status
@@ -54,6 +55,7 @@ def serialize_enrolment(enrolment: Enrolment, identity: StudentIdentity, institu
         "institution_student_id": enrolment.institution_student_id,
         "academic_year": enrolment.academic_year,
         "admission_year": enrolment.admission_year,
+        "study_year": study_year(enrolment),
         "current_semester": enrolment.current_semester,
         "enrolment_status": enrolment.enrolment_status,
         "admission_date": enrolment.admission_date.isoformat(),
@@ -186,8 +188,8 @@ def create_enrolment_record(
     )
 
     # Approved intake check
-    intake_summary = compute_course_intake_status(db, course)
-    intake_warning = enrolment_status == "ACTIVE" and intake_summary["potential_excess"] > 0
+    intake_summary = admission_changed(db, enrolment, flags=flags)
+    intake_warning = enrolment.enrolment_status == "ACTIVE" and intake_summary["potential_excess"] > 0
 
     notes: list[str] = []
     if ver_result.recommended_status == "MISMATCH_FLAGGED":

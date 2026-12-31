@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, ensure_access
 from app.core.rate_limit import rate_limit
 from app.core.responses import ok_response
 from app.core.security import create_access_token, verify_password
@@ -48,6 +48,7 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated. Contact AICTE administrator.",
         )
+    ensure_access(user)
     token = create_access_token(
         subject=str(user.id),
         role=user.role,

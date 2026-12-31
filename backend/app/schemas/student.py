@@ -27,7 +27,7 @@ class EnrolmentCreate(BaseModel):
 
 
 class EnrolmentStatusUpdate(BaseModel):
-    enrolment_status: Literal["ACTIVE", "WITHDRAWN", "COMPLETED", "SUSPENDED"] | None = None
+    enrolment_status: Literal["ACTIVE", "WITHDRAWN", "COMPLETED", "SUSPENDED", "REMOVED"] | None = None
     current_semester: int | None = Field(default=None, ge=1, le=12)
     full_name: str | None = Field(default=None, min_length=2, max_length=200)
     dob: date | None = None
@@ -35,6 +35,7 @@ class EnrolmentStatusUpdate(BaseModel):
 
 
 class DuplicateResolutionRequest(BaseModel):
+    request_clarification: bool = False
     investigation_status: Literal["UNDER_REVIEW", "RESOLVED_VALID", "CONFIRMED_DUPLICATE"]
     investigator_notes: str = Field(min_length=3, max_length=1000)
 

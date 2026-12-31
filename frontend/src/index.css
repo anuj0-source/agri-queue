@@ -1,44 +1,60 @@
+@import "@fontsource-variable/dm-sans";
+@import "@fontsource-variable/source-serif-4";
 @import "tailwindcss";
+@import "./styles/access.css";
+@import "./styles/directory.css";
+@import "./styles/workspace.css";
+@import "./styles/overview.css";
 
-@layer base {
-  body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #eef4fb;
-    color: #0f172a;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-  }
-
-  h1, h2, h3, h4 {
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-  }
-
-  code, pre, .font-mono {
-    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid #2563eb;
-    outline-offset: 2px;
-  }
+@theme {
+  --font-sans: 'DM Sans Variable', system-ui, sans-serif;
+  --font-serif: 'Source Serif 4 Variable', Georgia, serif;
+  --color-slate-900: #172d29;
+  --color-slate-800: #243a35;
+  --color-slate-700: #344b47;
+  --color-slate-600: #52625e;
+  --color-slate-500: #64736e;
+  --color-slate-400: #75877f;
+  --color-slate-300: #ced8d4;
+  --color-slate-200: #dfe6e1;
+  --color-slate-100: #ebefec;
+  --color-slate-50: #f6f8f6;
+  --color-blue-50: #edf5f1;
+  --color-blue-100: #e1eee7;
+  --color-blue-200: #cae0d6;
+  --color-blue-600: #197363;
+  --color-blue-700: #106351;
+  --color-blue-800: #154d41;
+  --color-blue-900: #163d34;
+  --color-blue-950: #122f28;
+  --color-rose-500: #c36a4c;
+  --color-emerald-500: #298572;
+  --color-amber-400: #deb16a;
+  --text-xs: .8125rem;
+  --radius-xl: 9px;
+  --radius-2xl: 12px;
 }
-
-.vs-card {
-  background-color: #ffffff;
-  border: 1px solid #dce6f5;
-  border-radius: 1rem;
-  box-shadow: 0 6px 24px -8px rgba(11, 42, 107, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
-}
-
-.vs-card-hover {
-  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
-}
-
-.vs-card-hover:hover {
-  transform: translateY(-1px);
-  border-color: #bfdbfe;
-  box-shadow: 0 12px 28px -10px rgba(29, 78, 216, 0.14);
-}
+:root {--ink: #172f29; --muted:#60726c; --pine:#105b4d; --hair:#e0e7e2; --paper:#f6f8f6}
+body {font-family:var(--font-sans); color:var(--ink); background:var(--paper); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums}
+button:not(:disabled),select {cursor:pointer}
+button:disabled {cursor:default; opacity:.55}
+:focus-visible {outline:3px solid #489680;outline-offset:3px}
+.wordmark {display:flex;align-items:center;gap:10px;font:650 27px/1 var(--font-serif);letter-spacing:-1.2px;color:#123e34;white-space:nowrap}
+.wordmark svg {color:var(--pine);flex:none}
+.vs-card {background:white;border:1px solid var(--hair);border-radius:12px;box-shadow:0 2px 3px #12342703}
+.action {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:39px;padding:0 16px;border:1px solid transparent;border-radius:7px;font-size:14px;line-height:1.25;font-weight:600;white-space:nowrap;transition:background .16s,color .16s}
+.action-sm {min-height:35px;font-size:13px;padding:0 12px}
+.action-xs {min-height:30px;font-size:12px;padding:0 9px;gap:5px}
+.action-solid {background:var(--pine);color:white}
+.action-solid:hover {background:#0c453c}
+.action-line {background:white;color:var(--ink);border-color:#d8e0dc}
+.action-quiet {color:var(--pine)}
+.action-quiet:hover,.action-line:hover {background:#edf5f1}
+.action-danger {color:#a43d26;background:#fff4ee}
+.action-danger:hover {background:#fee4dc}
+.status {display:inline-flex;align-items:center;gap:6px;padding:4px 9px;border-radius:5px;white-space:nowrap;font-size:12px;font-weight:550;line-height:1.3;color:#50645c;background:#eff2f0}
+.status::before {content:"";width:5px;height:5px;border-radius:50%;background:currentColor}
+.status-good {background:#e8f4ec;color:#20704b}
+.status-review {background:#fcf2df;color:#905909}
+.status-risk {background:#fceee9;color:#a24329}
+@media print { .rail,.mast,button,.page-heading {display:none!important} .workspace {display:block!important} .content {padding:0!important} }
