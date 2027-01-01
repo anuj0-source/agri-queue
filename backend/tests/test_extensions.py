@@ -61,18 +61,30 @@ def test_progress_and_certificate(client,db_session):
     def change(action,**data):
         return client.post(url,headers=inst,json=dict(action=action,**data))
     assert client.post(url,headers=second,json=dict(action="REPEAT",note="repeat")).status_code==403
-    assert change("BACKLOG",backlogs=2,note="Two papers outstanding").is_success
+    assert change("BACKLOG",subjects=["Math","English"],note="Two papers outstanding").is_success
     db_session.add(Schedule(course_id=e.course_id,first=date(2026,9,1),months=6,maximum=8,enabled=True))
     db_session.commit()
     advance(db_session,today=date(2027,3,1))
     db_session.commit()
     assert e.current_semester==1
-    data=dict(award="B.Tech",graduated="2026-12-01")
+    data=dict(award="B.Tech",graduated="2026-12-01",credits_confirmed=True)
+    assert change("RESUME",semester=1,note="Passed").status_code==409
+    timeline=base+"/students/1/timeline"
+    for row in client.get(timeline,headers=inst).json()["data"][0]["subjects"]:
+        path=base+f"/backlogs/{row['id']}/clear"
+        assert client.post(path,headers=second,json={}).status_code==404
+        assert client.post(path,headers=inst,json={"result":75}).is_success
+    assert all(s["cleared"] for s in client.get(timeline,headers=student).json()["data"][0]["subjects"])
     assert change("GRADUATE",**data).status_code==409
     assert change("RESUME",semester=1,note="Passed").is_success
     advance(db_session,today=date(2027,9,1))
     db_session.commit()
     assert e.current_semester==2
+    assert change("GRADUATE",**data).status_code==409
+    plan = db_session.get(Schedule,e.course_id)
+    plan.maximum,plan.months = 2, 1
+    db_session.commit()
+    assert change("GRADUATE",**dict(data,credits_confirmed=False)).status_code==422
     assert change("GRADUATE",**data).is_success
     assert e.enrolment_status=="COMPLETED"
     assert change("ALUMNI",alumni="Employed").is_success
@@ -135,3 +147,52 @@ def test_production_guard():
     config.PORTAL_URL="http://portal.example.org"
     with pytest.raises(RuntimeError):
         config.validate_deployment()
+
+
+def test_batch_review(client,db_session):
+    inst= institution(client)
+    url=base+"/promotions/1"
+    plan=base+"/schedules/1"
+    calendar=dict(first="2027-01-01",months=6,maximum=8,enabled=False)
+    assert client.put(plan,headers=inst,json=calendar).is_success
+    assert client.get(url,headers=other(client)).status_code==404
+    rows=client.get(url,headers=inst).json()["data"]
+    ids=[r["id"] for r in rows if not r["block"]][:3]
+    assert len(ids)==3
+    def batch(selected):
+        return client.post(url,headers=inst,json=dict(semester=1,ids=selected))
+    assert client.post(base+f"/progress/{ids[0]}",headers=inst,
+        json=dict(action="BACKLOG",subjects=["Math"],semester=1,note="Pending result")).is_success
+    assert batch(ids).status_code==409
+    db_session.expire_all()
+    assert db_session.get(Enrolment,ids[1]).current_semester==1
+    assert batch(ids[1:]).json()["data"]==2
+    assert batch(ids[1:]).status_code==409
+    assert client.patch(base+f"/enrolments/{ids[1]}",headers=inst,
+        json=dict(enrolment_status="COMPLETED",reason="Manual")).status_code==409
+    assert client.put(plan,headers=inst,json=dict(calendar,enabled=True)).is_success
+    assert client.get(url,headers=inst).status_code==409
+
+
+def test_student_change_address(client,monkeypatch):
+    old="aarav.sharma@student.vidyasetu.in"
+    password="Student@2026"
+    auth=auth_headers(client,old,password)
+    settings=get_settings()
+    monkeypatch.setattr(settings,"SMTP_HOST","test.invalid")
+    monkeypatch.setattr(settings,"SMTP_FROM","sender@example.org")
+    sent=[]
+    monkeypatch.setattr(activation_mail,"send_address_code",lambda a,c:sent.append((a,c)))
+    url=base+"/accounts/email/"
+    form=dict(email="new-login@example.org",password=password)
+    assert client.post(url+"request",headers=institution(client),json=form).status_code==403
+    assert client.post(url+"request",headers=auth,json=dict(form,password="bad")).status_code==400
+    assert client.post(url+"request",headers=auth,json=form).is_success
+    assert sent[0][0]==form["email"]
+    confirm=dict(email=form["email"],code=sent[0][1])
+    assert client.post(url+"confirm",headers=auth,json=dict(confirm,email="different@example.org")).status_code==400
+    assert client.get(base+"/auth/me",headers=auth).json()["data"]["email"]==old
+    assert client.post(url+"confirm",headers=auth,json=confirm).is_success
+    assert client.get(base+"/auth/me",headers=auth).status_code==401
+    current=auth_headers(client,form["email"],password)
+    assert client.post(url+"confirm",headers=current,json=confirm).status_code==400

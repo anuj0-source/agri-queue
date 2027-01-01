@@ -97,6 +97,8 @@ def create_enrolment_record(
     email: str | None = None,
 ) -> EnrolmentOutcome:
     """Validate, check duplicates/intake, store enrolment, and log audit event."""
+    if enrolment_status == "COMPLETED":
+        raise EnrolmentValidationError("Use Student history to check graduation eligibility and issue the award.")
     if institution.approval_status == "SUSPENDED":
         raise EnrolmentValidationError(
             "Institution access is currently SUSPENDED by AICTE.", code="INSTITUTION_SUSPENDED"

@@ -1,0 +1,58 @@
+.overview .welcome,.content .student-banner:has(.campus-scene){
+ background:radial-gradient(#4d8d7810 1px,transparent 1.3px) 0 0/15px 15px,
+ linear-gradient(112deg,#fff9eb 10%,#fbf7e9 45%,#d6f0e9 92%);
+ border-color:#d6e3d6;
+}
+.campus-scene{position:absolute;bottom:0;right:0;pointer-events:none;width:41%;max-width:510px;z-index:-1}
+.overview .welcome-text{width:59.5%;padding-right:0}
+.content .overview .welcome h1{font-size:clamp(28px,3.3cqi,48px)}
+.overview .welcome-actions{max-width:94%}
+.overview .welcome-actions .action-solid{box-shadow:0 3px #0b453a}
+.overview .welcome-actions .action-solid:active{transform:translateY(2px);box-shadow:none}
+.scene-control{position:absolute;right:10px;top:10px;border:1px solid #bcd8ca;background:#fffcf2de;border-radius:50%;width:32px;height:32px;display:grid;place-items:center;color:#245c51;cursor:pointer;z-index:1}
+.scene-control:hover{background:white}
+.overview .kpi-top .metric-art{width:55px;height:49px;flex:none;margin:0 -3px 0 0}
+.overview .kpi-top span{color:#2f5148}
+.overview .kpis .kpi{container-type:inline-size}
+.overview .kpi strong{overflow-wrap:anywhere}
+.content .student-banner:has(.campus-scene){position:relative;overflow:hidden;container-type:inline-size}
+.content .student-banner:has(.campus-scene)>div{max-width:58%;overflow-wrap:anywhere}
+@container (max-width:690px){
+ .overview .welcome-text,.overview .welcome-text:not(:has(.welcome-review)){width:100%;padding:20px 20px min(51cqi,188px)}
+ .overview .welcome-actions,.overview .welcome-text p{max-width:100%}
+ .overview .welcome-review{margin-right:0}
+ .overview .welcome-date{padding-right:25px}
+ .welcome .campus-scene{width:min(92%,340px)}
+}
+@container (max-width:520px){
+ .content .student-banner:has(.campus-scene)>div{max-width:95%;padding-bottom:100px}
+ .content .student-banner .campus-scene{width:225px}
+}
+@container (max-width:176px){
+ .overview .kpi-top .metric-art{width:37px;height:36px}
+ .overview .kpi-top{gap:3px}
+ .overview .kpi-top span{font-size:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .campus-clouds{animation:campus-drift 12s ease-in-out infinite alternate}
+ .campus-flock{animation:campus-soar 7s ease-in-out infinite alternate}
+ .campus-sun{transform-origin:490px 111px;animation:campus-clock 85s linear infinite}
+ .clock-second{transform-origin:400px 218px;animation:campus-clock 60s steps(60) infinite}
+ .owl-wave{transform-origin:87px 222px;animation:campus-wave 6s ease-in-out infinite}
+ .owl-head{transform-origin:135px 193px;animation:campus-tilt 7s ease-in-out infinite}
+ .owl-blink{transform-origin:0 159px;animation:campus-blink 4.7s infinite}
+ .owl-tassel{transform-origin:76px 116px;animation:campus-swing 2.8s ease-in-out infinite alternate}
+ .campus-scene.still *{animation-play-state:paused}
+ .kpi:hover .metric-art{animation:campus-hop .52s ease-out}
+ .overview .review-list button:hover>svg{transform:translateX(3px)}
+ .overview .review-list button>svg{transition:transform .2s}
+}
+@media(prefers-reduced-motion:reduce){.scene-control{display:none}}
+@keyframes campus-drift{to{transform:translateX(23px)}}
+@keyframes campus-soar{to{transform:translate(-34px,-10px)}}
+@keyframes campus-clock{to{transform:rotate(360deg)}}
+@keyframes campus-wave{0%,24%,100%{transform:rotate(0)}6%,18%{transform:rotate(27deg)}12%{transform:rotate(-5deg)}}
+@keyframes campus-tilt{0%,22%,67%,100%{transform:rotate(0)}35%,53%{transform:rotate(-7deg)}}
+@keyframes campus-blink{0%,60%,65%,100%{transform:scaleY(1)}62%,63%{transform:scaleY(.08)}}
+@keyframes campus-swing{from{transform:rotate(-10deg)}to{transform:rotate(16deg)}}
+@keyframes campus-hop{35%{transform:translateY(-5px) rotate(-7deg)}72%{transform:rotate(4deg)}}

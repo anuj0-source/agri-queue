@@ -1,5 +1,5 @@
 """Shared rules for manual and imported admissions, including changes to existing records."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from sqlalchemy import ForeignKey, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 from app.core.database import Base
@@ -38,17 +38,9 @@ def notify(db: Session, kind, message, *, institution=None, student=None, target
             db.add(Destination(notice_id=row.id, target=target))
 
 
-def study_year(e, today=None):
-    # The original intake cohort never changes. Freeze the display on exit.
-    if today is None:
-        today = utc_now().astimezone(timezone(timedelta(hours=5, minutes=30))).date()
-    if e.enrolment_status != "ACTIVE" and e.updated_at:
-        today = min(today, e.updated_at.date())
-    progress = getattr(e, "progress", None)
-    if progress and (progress.mode != "REGULAR" or progress.delay):
-        return (e.current_semester + 1) // 2
-    start = e.admission_date
-    return max(1, today.year - start.year + 1 - ((today.month, today.day) < (start.month, start.day)))
+def study_year(e):
+    """The intake cohort stays fixed. Two semesters form one year of study."""
+    return (e.current_semester + 1) // 2
 
 
 def check_capacity(db, course):

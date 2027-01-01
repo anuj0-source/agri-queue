@@ -1,0 +1,85 @@
+.student-directory{container-type:inline-size}
+.student-list,.campus-options{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start}
+.list-heading,.list-heading>div,.list-heading button,.pass-person,.pass-tools,.pass-details summary{display:flex;align-items:center}
+.list-heading{justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:2px}
+.list-heading h2{color:#36574e;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.list-heading>div{background:#e9eee8;border:1px solid #dfe5dd;border-radius:11px;padding:3px;gap:2px}
+.list-heading button{padding:7px 11px;gap:6px;cursor:pointer;border-radius:8px;color:#52675f;font-size:12px;font-weight:600}
+.list-heading button[aria-pressed=true]{background:#fff;color:var(--pine);box-shadow:0 1px 4px #183a3120}
+.student-pass,.campus-options .college-choice{
+ --wash:#e1f1e9;position:relative;border:1px solid #d9e2da;border-radius:17px;background:white;
+ box-shadow:0 2px 3px #234c3b04;color:var(--ink);overflow-wrap:anywhere;
+}
+.ink-1{--wash:#fbedd7}.ink-2{--wash:#e3f0f8}.ink-3{--wash:#eee9fb}.ink-4{--wash:#ffebe3}.ink-5{--wash:#dcf2f0}
+.pass-main{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(105px,.5fr) var(--buttons,82px);gap:18px;align-items:center;padding:18px 58px 18px 18px;font-size:13px;line-height:1.4}
+.managed{--buttons:225px}
+.pass-person{gap:16px}
+.pass-picture{flex:none;width:64px;aspect-ratio:1;border-radius:50%;background:var(--wash);overflow:hidden;box-shadow:0 0 0 2px white,0 0 0 3px var(--wash)}
+.student-portrait{display:block;width:100%}
+.pass-person strong{font-weight:650;font-size:16px;line-height:1.32;letter-spacing:-.015em}
+.pass-main small{display:block;color:#587068;font-size:12px;margin-top:4px}
+.pass-course{padding-left:20px;border-left:1px dashed #cad7cd}
+.pass-course strong{font-size:14px;font-weight:550}
+.pass-status small{color:#98471b;font-size:11.5px}
+.pass-status small::first-letter{text-transform:uppercase}
+.pass-tools{gap:5px;justify-content:end;flex-wrap:wrap}
+.pass-details summary{cursor:pointer;justify-content:center;position:absolute;right:14px;top:37px;border-radius:50%;width:32px;height:32px;background:#f3f6f2;list-style:none;color:#225d50}
+.pass-details summary::-webkit-details-marker{display:none}
+.pass-details summary span{display:none}
+.pass-details[open] summary{background:#dcf0e6}
+.pass-details[open] summary svg{transform:rotate(180deg)}
+.pass-details dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;border-top:1px dashed #ccdcd2;padding:15px 22px;background:#fafbf7;border-radius:0 0 17px 17px}
+.pass-details dt{font-size:12px;color:var(--muted)}
+.pass-details dd{font-size:13px;font-weight:600;text-transform:capitalize}
+.student-list.dense{gap:5px}
+.dense .pass-picture{display:none}
+.dense .pass-main{padding-block:10px}
+.dense .pass-person strong{font-size:14px}
+.dense .pass-person small{display:inline-block;margin-right:8px}
+.dense .pass-person strong{display:block}
+.dense .pass-details summary{top:16px}
+.dense .student-pass{border-radius:10px}
+.student-list .directory-footer{border:0;background:none;padding:10px 0}
+.campus-options .college-choice{cursor:pointer;border:1px solid #d9e2da}
+.campus-options .college-icon{--tint:#e0f0e7;background:none;width:60px;height:54px}
+.campus-options .college-choice:nth-child(3n+2) .college-icon{--tint:#fff0d6}
+.campus-options .college-choice:nth-child(3n) .college-icon{--tint:#edeafb}
+.campus-options .college-count{background:#edf5ef;padding:6px 10px;color:var(--pine);border-radius:9px}
+.student-pass:is(:hover,:focus-within),.campus-options .college-choice:is(:hover,:focus-visible){border-color:#a2c9b9;box-shadow:0 5px 14px #1f493a0d}
+@container (max-width:985px){
+ .managed .pass-main{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(102px,.5fr);row-gap:8px}
+ .managed .pass-main .pass-tools{grid-column:1/-1;justify-content:start}
+}
+@container (max-width:780px){
+ .pass-main,.managed .pass-main{padding:15px;grid-template-columns:minmax(0,1fr) auto;gap:12px}
+ .pass-picture{width:46px}
+ .pass-person{gap:10px}
+ .pass-status{grid-area:1/2;text-align:right;max-width:106px}
+ .pass-course{grid-column:1/-1;border:none;padding:0}
+ .pass-tools{grid-column:1/-1;justify-content:start}
+ .pass-details summary,.dense .pass-details summary{right:12px;top:14px}
+ .pass-status{margin-right:40px}
+ .pass-details dl{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}
+ .student-directory .directory-tools .search-box,.student-directory .directory-tools input[type=search]{width:100%}
+}
+@container (max-width:450px){
+ .pass-main,.managed .pass-main{grid-template-columns:minmax(0,1fr);gap:10px}
+ .pass-status{grid-area:auto;max-width:none;display:flex;gap:8px;align-items:center;text-align:left;flex-wrap:wrap}
+ .pass-person{padding-right:34px}
+ .pass-details summary,.dense .pass-details summary{top:14px;bottom:auto}
+ .pass-status{margin-right:0}
+ .pass-tools{padding:0}
+ .list-heading button{padding:7px}
+ .pass-tools .action{min-height:34px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .student-pass,.campus-options .college-choice{animation:pass-in .36s ease-out backwards;transition:box-shadow .2s,border-color .2s,transform .2s}
+ .student-pass:hover,.campus-options .college-choice:hover{transform:translateY(-2px)}
+ .student-pass:is(:hover,:focus-within) .portrait-pose,.campus-options .college-choice:hover .metric-art{animation:portrait-hop .58s ease-out;transform-origin:40px 66px}
+ .student-pass:hover .portrait-eyes{animation:portrait-blink .48s;transform-box:fill-box;transform-origin:center}
+ .pass-details[open] dl{animation:pass-in .2s ease-out}
+ .pass-details summary svg{transition:transform .2s}
+}
+@keyframes pass-in{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+@keyframes portrait-hop{35%{transform:translateY(-2px) rotate(5deg)}65%{transform:rotate(-4deg)}}
+@keyframes portrait-blink{45%,60%{transform:scaleY(.08)}}

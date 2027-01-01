@@ -5,6 +5,7 @@ import { ReportLibrary } from './ReportLibrary';
 import { ReviewActions } from './ReviewActions';
 import { InputField } from './InputField';
 import { CollegeDirectory, StudentDirectory } from './StudentDirectory';
+import {Outlook} from './Outlook';
 import { Overview } from './Overview';
 import { listAll } from '../api/client';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -102,7 +103,7 @@ export function AicteDashboard({
   useToastBridge(actionMsg, setActionMsg, 'success');
 
   const [analyticsSubTab, setAnalyticsSubTab] = useState<
-    'overview' | 'courses' | 'compliance' | 'quality'
+    'overview' | 'outlook' | 'courses' | 'compliance' | 'quality'
   >('overview');
   const [roster, setRoster] = useState<number | null>(null);
   const [alertFilter, setAlertFilter] = useState<'ALL' | 'OPEN' | 'CROSS_INSTITUTION'>('ALL');
@@ -471,6 +472,7 @@ export function AicteDashboard({
                 {(
                   [
                     ['overview', 'Overview'],
+                    ['outlook','India & outlook'],
                     ['courses', 'Course Analytics'],
                     ['compliance', 'Intake Compliance'],
                     ['quality', 'Quality Scores'],
@@ -492,6 +494,7 @@ export function AicteDashboard({
               </div>
             </div>
 
+            {analyticsSubTab === 'outlook' && <Outlook/>}
             {analyticsSubTab === 'overview' && (
               <div className="grid lg:grid-cols-3 gap-6">
                 <div className="vs-card p-5">

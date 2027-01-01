@@ -12,7 +12,8 @@ from app.core.vault import seal, reveal, vault
 from app.models.user import User
 from app.models.student import Enrolment, DuplicateFlag
 from app.models.institution import Institution, Course
-from app.models.workflows import Case, Reply, Achievement, Sharing, Schedule, Progress
+from app.services.progression import graduation_block, earliest_completion, local_date, promotion_block
+from app.models.workflows import SubjectBacklog, Case, Reply, Achievement, Sharing, Schedule, Progress
 from app.services.admissions import notify
 from app.services.audit_service import record_audit_event
 
@@ -190,6 +191,8 @@ def add(eid: int, kind: Literal["Result","Qualification","Graduation"] = Form(..
     e = db.get(Enrolment, eid)
     if not e or e.institution_id != user.institution_id or e.enrolment_status not in ("ACTIVE", "COMPLETED"):
         raise HTTPException(403, "Select an active or completed enrolment.")
+    if kind == "Graduation" and not (e.progress and e.progress.serial):
+        raise HTTPException(409,"Graduate the student before attaching graduation documents.")
     if awarded < e.admission_date or awarded > date.today() or not title.strip():
         raise HTTPException(422, "Check the award date and description.")
     blob = None
@@ -235,7 +238,9 @@ def file(sid: int, aid: int, user: User = Depends(get_current_user), db: Session
 class ProgressAction(BaseModel):
     action: Literal["REPEAT", "BACKLOG", "RESUME", "GRADUATE", "REVOKE", "ALUMNI"]
     semester: int = Field(1, ge=1, le=12)
-    backlogs: int = Field(0, ge=0, le=100)
+    subjects: list[str] = Field(default_factory=list, max_length=100)
+    marks: int | None = Field(None,ge=0,le=100)
+    credits_confirmed: bool = False
     note: str = Field("",max_length=200)
     award: str = Field("",max_length=150)
     graduated: date | None = None
@@ -263,20 +268,45 @@ def progress(eid: int, data: ProgressAction, user: User = Depends(registrar), db
     if action in ("REPEAT","BACKLOG","RESUME"):
         if e.enrolment_status != "ACTIVE" or not data.note.strip():
             raise HTTPException(422,"An active enrolment and reason are required.")
-        if action == "BACKLOG" and not data.backlogs:
-            raise HTTPException(422,"Record the number of outstanding subjects.")
+        if data.semester > e.current_semester or (action != "REPEAT" and data.semester != e.current_semester):
+            raise HTTPException(422,"Use the current semester or select an earlier one for a repeat.")
+        if action == "BACKLOG":
+            names = [v.strip() for v in data.subjects if v.strip()]
+            if not names or any(len(v)>100 for v in names):
+                raise HTTPException(422,"Enter subject names up to 100 characters each.")
+            existing = db.scalars(select(SubjectBacklog).where(SubjectBacklog.enrolment_id==eid,
+                                   SubjectBacklog.cleared.is_(None))).all()
+            if p.backlogs > len(existing):
+                raise HTTPException(409,"Resolve the previous count-only hold before adding named subjects.")
+            unique = {reveal(row.subject).casefold() for row in existing}
+            for name in names:
+                if name.casefold() in unique:
+                    raise HTTPException(409,"This subject is already outstanding.")
+                unique.add(name.casefold())
+                db.add(SubjectBacklog(enrolment_id=eid,semester=e.current_semester,subject=seal(name),
+                                      marks=data.marks,recorded=today))
+            p.backlogs = len(unique)
         if action == "RESUME":
             if p.mode == "REGULAR":
                 raise HTTPException(409,"No hold to release.")
+            if db.scalar(select(SubjectBacklog.id).where(SubjectBacklog.enrolment_id==eid,
+                         SubjectBacklog.cleared.is_(None))):
+                raise HTTPException(409,"Clear the outstanding subjects first.")
             plan = db.get(Schedule,e.course_id)
-            p.delay = max(0,plan.applied-data.semester) if plan else 0
+            p.delay = max(0,plan.applied-data.semester) if plan and plan.enabled else 0
+            p.backlogs = 0
         p.mode = "REGULAR" if action == "RESUME" else action
-        p.backlogs = 0 if action == "RESUME" else data.backlogs
         p.note = seal(data.note.strip())
         e.current_semester = data.semester
     elif action == "GRADUATE":
-        if p.mode != "REGULAR" or p.serial:
-            raise HTTPException(409,"Resolve any academic hold or existing certificate first.")
+        block = graduation_block(db,e)
+        if block or p.serial:
+            raise HTTPException(409,block or "A certificate has already been issued.")
+        if not data.credits_confirmed:
+            raise HTTPException(422,"Confirm completion of all required subjects and credits.")
+        earliest = earliest_completion(db.get(Schedule,e.course_id))
+        if not data.graduated or data.graduated < earliest:
+            raise HTTPException(422,f"The earliest completion date is {earliest}.")
         if not data.graduated or not e.admission_date <= data.graduated <= today or not data.award.strip():
             raise HTTPException(422,"Enter an award and a completion date between admission and today.")
         if e.enrolment_status == "ACTIVE":
@@ -300,7 +330,7 @@ def progress(eid: int, data: ProgressAction, user: User = Depends(registrar), db
             raise HTTPException(422,"Select a graduate and alumni status.")
         p.alumni = data.alumni
     audit(db,user,"ENROLMENT",eid,"ACADEMIC_"+action,dict(enrolment_status=e.enrolment_status,
-          current_semester=e.current_semester,backlogs=p.backlogs,serial=p.serial or old_serial,alumni=p.alumni))
+          current_semester=e.current_semester,backlogs=p.backlogs,credits_confirmed=data.credits_confirmed,serial=p.serial or old_serial,alumni=p.alumni))
     notify(db,"STUDENT_UPDATE",f"{e.course.branch} · {action.lower()} recorded.", student=e.student_identity_id)
     notify(db,"SYNC","",institution=e.institution_id)
     notify(db,"SYNC","")
@@ -321,3 +351,71 @@ def certificate(serial: str, user: User = Depends(get_current_user), db: Session
     audit(db,user,"CERTIFICATE",serial,"CERTIFICATE_DOWNLOADED")
     db.commit()
     return Response(pdf,media_type="application/pdf",headers={"Content-Disposition":f'attachment; filename="{serial}.pdf"'})
+
+
+class Clearance(BaseModel):
+    result: int | None = Field(None,ge=0,le=100)
+
+
+@router.post("/backlogs/{subject_id}/clear")
+def clear_subject(subject_id:int, data:Clearance, user:User=Depends(registrar), db:Session=Depends(get_db)):
+    e = db.scalar(select(Enrolment).join(SubjectBacklog).where(SubjectBacklog.id==subject_id,
+                  Enrolment.institution_id==user.institution_id).with_for_update())
+    if not e or e.enrolment_status!="ACTIVE":
+        raise HTTPException(404,"Active enrolment not found.")
+    row = db.get(SubjectBacklog,subject_id)
+    if row.cleared:
+        raise HTTPException(409,"Already cleared.")
+    row.cleared = local_date()
+    row.result = data.result
+    e.progress.backlogs -= 1
+    audit(db,user,"ENROLMENT",e.id,"SUBJECT_CLEARED",dict(subject_id=row.id,backlogs=e.progress.backlogs))
+    notify(db,"STUDENT_UPDATE","A subject backlog was cleared.",student=e.student_identity_id)
+    notify(db,"SYNC","",institution=user.institution_id)
+    db.commit()
+    return ok_response(True)
+
+
+class Promotion(BaseModel):
+    semester: int = Field(ge=1,le=11)
+    ids: list[int] = Field(min_length=1,max_length=1000)
+
+
+def review_plan(db,user,cid,lock=False):
+    query = select(Schedule).join(Course).where(Course.id==cid,Course.institution_id==user.institution_id)
+    plan = db.scalar(query.with_for_update() if lock else query)
+    if not plan:
+        raise HTTPException(404,"Save the course schedule first.")
+    if plan.enabled:
+        raise HTTPException(409,"Turn off automatic promotion before reviewing a batch.")
+    return plan
+
+
+@router.get("/promotions/{cid}")
+def candidates(cid:int, user:User=Depends(registrar), db:Session=Depends(get_db)):
+    plan = review_plan(db,user,cid)
+    rows = db.scalars(select(Enrolment).where(Enrolment.course_id==cid,Enrolment.institution_id==user.institution_id,
+                       Enrolment.enrolment_status=="ACTIVE").order_by(Enrolment.submitted_name))
+    today = local_date()
+    return ok_response([dict(id=e.id,name=e.submitted_name,roll=e.institution_student_id,
+                       semester=e.current_semester,block=promotion_block(e,plan,today)) for e in rows])
+
+
+@router.post("/promotions/{cid}")
+def promote(cid:int, data:Promotion, user:User=Depends(registrar),db:Session=Depends(get_db)):
+    plan = review_plan(db,user,cid,True)
+    rows = db.scalars(select(Enrolment).where(Enrolment.course_id==cid,Enrolment.institution_id==user.institution_id,
+                      Enrolment.id.in_(data.ids)).order_by(Enrolment.id).with_for_update()).all()
+    today = local_date()
+    if len(rows)!=len(data.ids) or any(e.current_semester!=data.semester or promotion_block(e,plan,today) for e in rows):
+        raise HTTPException(409,"The selected records are no longer eligible. Refresh the review.")
+    for e in rows:
+        e.current_semester += 1
+        audit(db,user,"ENROLMENT",e.id,"BATCH_PROMOTION",dict(previous_semester=data.semester,
+              current_semester=e.current_semester))
+        notify(db,"STUDENT_UPDATE",f"{e.course.branch} advanced to semester {e.current_semester}.",
+               student=e.student_identity_id)
+    notify(db,"PROGRESSION",f"{len(rows)} student(s) promoted to semester {data.semester+1}.",institution=user.institution_id)
+    notify(db,"SYNC","")
+    db.commit()
+    return ok_response(len(rows))

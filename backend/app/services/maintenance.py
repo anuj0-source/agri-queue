@@ -2,6 +2,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from calendar import monthrange
+from app.services.progression import promotion_block
 from sqlalchemy import select, text
 from app.core.database import SessionLocal
 from app.models.student import Enrolment
@@ -20,18 +21,18 @@ def advance(db, course_id=None, today=None):
         elapsed = (today.year - plan.first.year)*12 + today.month - plan.first.month
         if today.day < min(plan.first.day, monthrange(today.year,today.month)[1]):
             elapsed -= 1
-        target = min(plan.maximum, 2 + elapsed // plan.months)
+        target = 2 + elapsed // plan.months
         if target <= plan.applied:
             continue
         plan.applied = target
         rows = db.scalars(select(Enrolment).where(Enrolment.course_id == plan.course_id,
                           Enrolment.enrolment_status == "ACTIVE", Enrolment.admission_date <= today,
-                          Enrolment.current_semester < target).with_for_update()).all()
+                          Enrolment.current_semester < min(target,plan.maximum)).with_for_update()).all()
         advanced = 0
         for e in rows:
-            if e.progress and e.progress.mode != "REGULAR":
+            if promotion_block(e,plan,today):
                 continue
-            semester = target - (e.progress.delay if e.progress else 0)
+            semester = min(plan.maximum, target - (e.progress.delay if e.progress else 0))
             if semester <= e.current_semester:
                 continue
             advanced += 1

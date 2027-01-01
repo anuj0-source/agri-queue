@@ -53,8 +53,8 @@
 .page-heading time {font-size:13px;color:var(--muted)}
 .content h2,.content h3 {font-size:16px;letter-spacing:-.025em;font-weight:650;color:var(--ink)}
 .content h2.text-white,.content h3.text-white {color:white}
-.content :is(input:not([type=checkbox],[type=file],[type=radio]),select,textarea) {font-size:14px;min-height:39px;border-radius:7px;border:1px solid #d4dcd7;padding:8px 11px;background:white;max-width:100%;color:var(--ink)}
-.content :is(input,select,textarea):focus {outline:2px solid #b4d9ca;outline-offset:1px}
+.content :is(input:not([type=checkbox],[type=file],[type=radio]),.choice-trigger,textarea) {font-size:14px;min-height:39px;border-radius:7px;border:1px solid #d4dcd7;padding:8px 11px;background:white;max-width:100%;color:var(--ink)}
+.content :is(input,.choice-trigger,textarea):focus {outline:2px solid #b4d9ca;outline-offset:1px}
 .content label {font-size:13px;font-weight:550;color:#384c44}
 .content form {gap:16px}
 .content form>* {min-width:0}
@@ -101,7 +101,7 @@
  .page-heading time {font-size:12px}
  .page-heading {margin-bottom:18px}
  .content .vs-card:is(.p-5,.p-6) {padding:16px}
- .content input,.content select {max-width:100%}
+ .content input,.content .choice-trigger {max-width:100%}
  .content :is(.flex-wrap,.grid)>* {min-width:0}
  .content .action {white-space:normal}
  .content .text-xs {overflow-wrap:anywhere}
@@ -111,14 +111,14 @@
  .student-banner>div{max-width:95%}
  .student-banner h2 {font-size:26px}
 }
-.content form select {min-width:0}
+.content form .choice-trigger {min-width:0}
 .content .status {max-width:100%}
 .content .vs-card {min-width:0}
 @media(max-width:430px) {
   .content .vs-card .flex:has(>.status) {flex-wrap:wrap}
   .page-heading time {display:none}
   .content .vs-card .flex:has(>button) {flex-wrap:wrap}
-  .content .vs-card :is(input,select,textarea) {min-width:0}
+  .content .vs-card :is(input,.choice-trigger,textarea) {min-width:0}
   .content .grid {grid-auto-columns:minmax(0,1fr)}
   .content [role=dialog] {padding:8px}
   .content [role=dialog] .p-6 {padding:14px}

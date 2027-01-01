@@ -1,10 +1,14 @@
 import { IssueCode, Records } from './Workflows';
 import { Timeline } from './Timeline';
-import { useEffect, useState } from 'react';
-import { AlertCircle, History, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, Files, Fingerprint, KeyRound, X, History } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import type { AuditEventItem, EnrolmentRecord } from '../types/api';
 import { StatusBadge } from './StatusBadge';
+
+import {Toaster} from './Toaster';
+import {StudentPortrait} from './StudentPortrait';
+import './studentHistory.css';
 
 export function StudentHistoryPanel({
   student, institution,
@@ -17,7 +21,23 @@ export function StudentHistoryPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const dialog=useRef<HTMLDialogElement>(null);
+  const body=useRef<HTMLDivElement>(null);
+  const [page,setPage]=useState('Academic');
+  const activation=institution&&['ACTIVE','COMPLETED'].includes(student.enrolment_status);
+  const pages=[
+    {label:'Academic',Icon:BookOpen},{label:'Documents',Icon:Files},
+    ...(activation?[{label:'Activation',Icon:KeyRound}]:[]),
+    {label:'Audit',Icon:Fingerprint}
+  ];
+  useEffect(()=>{
+    const node=dialog.current!;
+    node.showModal();
+    return ()=>node.close();
+  },[]);
+
   useEffect(() => {
+    if(page!=='Audit')return;
     let cancelled = false;
     apiRequest<AuditEventItem[]>(
       `/analytics/audit-events?entity_type=ENROLMENT&entity_id=${student.id}&limit=20`
@@ -39,96 +59,51 @@ export function StudentHistoryPanel({
     return () => {
       cancelled = true;
     };
-  }, [student.id, student.student_identity_id]);
+  }, [student.id, page]);
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose();
-    }
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Student history for ${student.full_name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a1c18]/55 backdrop-blur-[10px] p-4"
-      onClick={onClose}
-    >
-      <div
-        className="vs-card w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden shadow-2xl border-blue-200"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 bg-[#f5f8f5] shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-              <History className="h-4 w-4" />
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm font-bold text-[#172f29] truncate">
-                Student history — {student.full_name} ({student.masked_apaar})
-              </h3>
-              <p className="text-[11px] text-slate-500 truncate">
-                {student.course_name} ({student.branch}) • Roll ID {student.institution_student_id}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            aria-label="Close timeline dialog"
-            onClick={onClose}
-            className="rounded-lg border border-slate-200/80 bg-white/80 p-1.5 text-slate-500 hover:text-slate-900 hover:bg-white hover:border-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all active:scale-95 cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+  return <dialog className="student-history" ref={dialog} aria-label={'Student history for '+student.full_name}
+    onCancel={e=>{if(e.target===e.currentTarget)onClose()}} onClick={e=>{if(e.target===e.currentTarget)onClose()}}>
+    <div className="history-sheet">
+      <Toaster/>
+      <header className="history-cover">
+        <div className="history-portrait"><StudentPortrait index={student.student_identity_id}/></div>
+        <div className="history-name">
+          <span>Student history</span>
+          <h2>{student.full_name}</h2>
+          <p><span>Roll ID <b>{student.institution_student_id}</b></span><span>APAAR <b>{student.masked_apaar}</b></span></p>
         </div>
-
-        <div className="p-6 overflow-y-auto space-y-4">
-          {institution && ['ACTIVE','COMPLETED'].includes(student.enrolment_status) && <IssueCode eid={student.id}/>}
-          <Records sid={student.student_identity_id} student={institution?student:undefined}/>
-          <Timeline manage={institution} identity={student.student_identity_id} />
-          {error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {loading ? (
-            <p className="text-xs text-slate-500 py-6 text-center">
-              Loading audit logs...
-            </p>
-          ) : (
-            <div className="text-xs">
-              <div className="space-y-2.5">
-                <div className="font-bold text-slate-800">Audit events</div>
-                {auditEvents.length ? (
-                  auditEvents.map((ev) => (
-                    <div key={ev.sequence_no} className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-900">
-                          #{ev.sequence_no} • {ev.action.toLowerCase().replaceAll('_',' ')}
-                        </span>
-                        <StatusBadge status={ev.actor_role} />
-                      </div>
-                      <p className="text-slate-600">{ev.reason}</p>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        Hash: {ev.event_hash.slice(0, 18)}... • {new Date(ev.created_at).toLocaleString()}
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-slate-500 rounded-xl border border-slate-200 p-3">
-                    No audit events found for this record.
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
+        <svg className="history-flight" viewBox="0 0 200 100" fill="none" stroke="#20554c" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+          <path strokeDasharray="4 6" d="M4 79C49 91 88 24 57 30S52 108 129 47"/>
+          <g><path d="M117 31L186 10L150 70L142 48Z" fill="#fffbee"/>
+            <path d="M142 48L186 10L133 41L129 61L145 56Z" fill="#ffb469"/>
+            <path d="M129 61L142 48L145 56Z" fill="#e0884f"/></g>
+          <path d="M91 8q0 10-10 10q10 0 10 10q0-10 10-10q-10 0-10-10ZM170 66q0 9-9 9q9 0 9 9q0-9 9-9q-9 0-9-9Z" fill="#ffca62"/>
+        </svg>
+        <button type="button" aria-label="Close timeline dialog" onClick={onClose}><X size={18}/></button>
+      </header>
+      <nav aria-label="Student history sections" className="history-nav">
+        {pages.map(({label,Icon})=><button type="button" key={label} aria-pressed={page===label}
+          onClick={()=>{if(label==='Audit'&&page!==label){setLoading(true);setError(null)} setPage(label);body.current?.scrollTo(0,0)}}><Icon size={17}/>{label}</button>)}
+      </nav>
+      <div ref={body} className="history-body">
+        <div hidden={page!=='Academic'}>
+          <Timeline manage={institution} identity={student.student_identity_id} selected={student.id}/>
         </div>
+        <div hidden={page!=='Documents'}>
+          <Records expanded sid={student.student_identity_id} student={institution?student:undefined}/>
+        </div>
+        {activation&&page==='Activation'&&<div><IssueCode expanded eid={student.id}/></div>}
+        {page==='Audit'&&<div>
+          <h3>Audit events</h3>
+          {error?<p role="alert">{error}</p>:loading?<p>Loading events…</p>:!auditEvents.length?<p>No audit events found for this record.</p>:
+            <ol className="history-log">{auditEvents.map(ev=><li key={ev.sequence_no}>
+              <History size={16}/>
+              <div><strong>{ev.action.toLowerCase().replaceAll('_',' ')}</strong><StatusBadge status={ev.actor_role}/></div>
+              <p>{ev.reason}</p>
+              <small>#{ev.sequence_no} · {new Date(ev.created_at).toLocaleString('en-IN')} · Hash {ev.event_hash.slice(0,18)}…</small>
+            </li>)}</ol>}
+        </div>}
       </div>
     </div>
-  );
+  </dialog>;
 }

@@ -8,7 +8,7 @@
 .workflow p[role=alert] {color:#ad342b}
 .workflow form { display:grid; max-width:600px; gap:14px; justify-items:start; }
 .workflow label { display:block; width:100%; font-weight:560; }
-.workflow :is(input:not([type=checkbox]),textarea,select), .record-fields :is(input,select) {
+.workflow :is(input:not([type=checkbox]),textarea,.choice-trigger), .record-fields :is(input,.choice-trigger) {
  display:block; width:100%; max-width:600px; min-width:0; font-size:14px; font-weight:400;
  padding:10px 12px; background:white; border:1px solid #cfdbd5; border-radius:8px; margin-top:4px;
 }
@@ -23,3 +23,17 @@
 
 .workflow form.invitation-form {display:flex;align-items:center;gap:8px;flex:1 1 340px;min-width:0;margin:0}
 .workflow .invitation-form input[type=email] {margin:0;min-width:0}
+
+.promotion-review {border-top:1px solid var(--hair);padding-top:18px}
+.promotion-review>*+* {margin-top:14px}
+.promotion-rows {max-height:340px;overflow:auto;border:1px solid var(--hair);border-radius:10px}
+.promotion-rows label {display:flex;align-items:center;gap:12px;padding:12px 16px}
+.promotion-rows label+label {border-top:1px solid var(--hair)}
+.promotion-rows label:has(:checked) {background:#eef6ee}
+.promotion-rows span {flex:1}
+.promotion-rows small {display:block;color:var(--muted);font-weight:450}
+.promotion-rows input {accent-color:var(--pine);flex:none}
+
+.subject-history .thread-entry {margin-top:10px}
+.subject-history .thread-entry form {display:flex;align-items:end;flex-wrap:wrap}
+.subject-history form label {width:auto;min-width:0}

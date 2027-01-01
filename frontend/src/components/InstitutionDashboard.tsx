@@ -1,8 +1,11 @@
+import {Dropdown} from './Dropdown';
 import { Invitations } from './Invitations';
 import { useToastBridge } from './toastStore';
 import { FormModal, FormSection } from './FormModal';
 import { useLocalState, usePersistedDraft, useSessionState } from './usePersistedDraft';
 import { ReportLibrary } from './ReportLibrary';
+import {CreditTargets} from './Credits';
+import {UploadPreview,type Preview} from './UploadPreview';
 import { Progression } from './Workflows';
 import { InputField } from './InputField';
 import { StudentDirectory } from './StudentDirectory';
@@ -188,6 +191,7 @@ export function InstitutionDashboard({
     ignoreDirtyKeys: ['course_id', 'course_label', 'academic_year', 'actual_enrolment'],
   });
 
+  const [preview,setPreview]=useState<Preview|null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -452,13 +456,13 @@ export function InstitutionDashboard({
     try {
       const formData = new FormData();
       formData.append('file', selectedFile);
-      const res = await apiRequest<BulkUploadResult>('/enrolments/bulk-upload', {
+      formData.append('mode','preview');
+      const res = await apiRequest<Preview>('/enrolments/bulk-upload', {
         method: 'POST',
         body: formData,
       });
-      setUploadResult(res.data);
-      setSelectedFile(null);
-      await loadAll();
+      setPreview(res.data);
+      setUploadResult(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Bulk upload failed.');
     } finally {
@@ -623,7 +627,7 @@ export function InstitutionDashboard({
   const studentActions = (s: EnrolmentRecord) => needsDecision(s) ? <>
     <ActionButton size="xs" variant="success" onClick={()=>changeAdmission(s,'allow')}>Allow</ActionButton>
     <ActionButton size="xs" variant="danger" onClick={()=>changeAdmission(s,'decline')}>Decline</ActionButton>
-  </> : s.enrolment_status !== 'REMOVED' && <>
+  </> : !['REMOVED','TRANSFERRED'].includes(s.enrolment_status) && <>
     <ActionButton variant="outline" size="xs" icon={<Pencil size={13}/>} onClick={() => openEditStudentModal(s)}>Edit</ActionButton>
     <ActionButton size="xs" variant="danger" onClick={()=>changeAdmission(s,'remove')}>Remove</ActionButton>
   </>;
@@ -819,7 +823,11 @@ export function InstitutionDashboard({
 
         {activeNav === 'uploads' && (
           <div className="space-y-6">
-            <div className="grid lg:grid-cols-12 gap-6">
+            {preview && selectedFile && <UploadPreview file={selectedFile} initial={preview}
+              close={()=>setPreview(null)} done={result=>{
+                setPreview(null); setSelectedFile(null); setUploadResult(result); setMessage('Import confirmed.'); void loadAll();
+              }}/> }
+            <div hidden={!!preview} className={preview?'hidden':'grid lg:grid-cols-12 gap-6'}>
               {/* Left Dropzone */}
               <form
                 onSubmit={handleBulkUpload}
@@ -832,7 +840,7 @@ export function InstitutionDashboard({
                   e.preventDefault();
                   setDragging(false);
                   const dropped = e.dataTransfer.files?.[0];
-                  if (dropped) setSelectedFile(dropped);
+                  if (dropped && !uploading) setSelectedFile(dropped);
                 }}
                 className="lg:col-span-7 vs-card p-6 flex flex-col justify-between gap-4"
               >
@@ -868,7 +876,7 @@ export function InstitutionDashboard({
                   <p className="text-[11px] text-slate-400 mt-3">Supports CSV, XLSX (Max 5MB)</p>
                   <input
                     type="file"
-                    accept=".csv,.xlsx"
+                    disabled={uploading} accept=".csv,.xlsx"
                     className="hidden"
                     onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                   />
@@ -882,7 +890,7 @@ export function InstitutionDashboard({
                     disabled={!selectedFile || uploading}
                     icon={<Upload className="h-4 w-4" />}
                   >
-                    {uploading ? 'Processing Batch...' : 'Upload and validate'}
+                    {uploading ? 'Checking rows...' : 'Preview upload'}
                   </ActionButton>
                 </div>
               </form>
@@ -958,7 +966,7 @@ export function InstitutionDashboard({
                     )}
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-900 flex items-center gap-2">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
-                      <span>Upload completed with partial-success &amp; reconciliation.</span>
+                      <span>Import confirmed.</span>
                     </div>
                     {uploadResult.errors.length > 0 && (
                       <ActionButton
@@ -1043,6 +1051,7 @@ export function InstitutionDashboard({
             </div>
 
             <Progression courses={intakeSummary}/>
+            <CreditTargets courses={intakeSummary}/>
 
             <div className="vs-card overflow-hidden">
               <table className="w-full text-left text-xs">
@@ -1322,7 +1331,7 @@ export function InstitutionDashboard({
         >
           <div>
             <label htmlFor="stu-course">Course *</label>
-            <select
+            <Dropdown
               id="stu-course"
               required
               aria-label="Course"
@@ -1334,7 +1343,7 @@ export function InstitutionDashboard({
                   {c.course_name} - {c.branch} ({c.academic_year})
                 </option>
               ))}
-            </select>
+            </Dropdown>
           </div>
           <InputField
             label="Institution Student ID *"
@@ -1357,7 +1366,7 @@ export function InstitutionDashboard({
           />
           <div>
             <label htmlFor="stu-seat">Seat Category</label>
-            <select
+            <Dropdown
               id="stu-seat"
               aria-label="Seat category"
               value={stuForm.seat_category}
@@ -1378,7 +1387,7 @@ export function InstitutionDashboard({
               <option value="NRI">NRI</option>
               <option value="OCI">OCI</option>
               <option value="FN">Foreign National (FN)</option>
-            </select>
+            </Dropdown>
           </div>
         </FormSection>
       </FormModal>
@@ -1430,7 +1439,7 @@ export function InstitutionDashboard({
           />
           <div>
             <label htmlFor="edit-course">Course &amp; Branch</label>
-            <select
+            <Dropdown
               id="edit-course"
               value={editDraft.course_id}
               onChange={(e) => setEditDraft({ ...editDraft, course_id: e.target.value })}
@@ -1442,11 +1451,11 @@ export function InstitutionDashboard({
                     {i.course_name} · {i.branch}
                   </option>
                 ))}
-            </select>
+            </Dropdown>
           </div>
           <div>
             <label htmlFor="edit-seat">Seat Category</label>
-            <select
+            <Dropdown
               id="edit-seat"
               value={editDraft.seat_category}
               onChange={(e) => setEditDraft({ ...editDraft, seat_category: e.target.value })}
@@ -1458,7 +1467,7 @@ export function InstitutionDashboard({
                   {k}
                 </option>
               ))}
-            </select>
+            </Dropdown>
           </div>
           <InputField
             label="Admission Category *"
@@ -1480,7 +1489,7 @@ export function InstitutionDashboard({
           </div>
           <div>
             <label htmlFor="edit-status">Enrolment Status *</label>
-            <select
+            <Dropdown
               id="edit-status"
               aria-label="Enrolment status"
               value={editDraft.enrolment_status}
@@ -1493,9 +1502,9 @@ export function InstitutionDashboard({
             >
               <option value="ACTIVE">ACTIVE</option>
               <option value="WITHDRAWN">WITHDRAWN</option>
-              <option value="COMPLETED">COMPLETED</option>
+              {editDraft.enrolment_status==="COMPLETED" && <option value="COMPLETED">COMPLETED</option>}
               <option value="SUSPENDED">SUSPENDED</option>
-            </select>
+            </Dropdown>
           </div>
         </FormSection>
 
@@ -1550,7 +1559,7 @@ export function InstitutionDashboard({
           />
           <div>
             <label htmlFor="course-degree">Degree Level *</label>
-            <select
+            <Dropdown
               id="course-degree"
               value={courseForm.degree_level}
               onChange={(e) => setCourseForm({ ...courseForm, degree_level: e.target.value })}
@@ -1558,7 +1567,7 @@ export function InstitutionDashboard({
               <option value="UG">Undergraduate (UG)</option>
               <option value="PG">Postgraduate (PG)</option>
               <option value="DIPLOMA">Diploma</option>
-            </select>
+            </Dropdown>
           </div>
           <InputField
             label="Academic Year *"

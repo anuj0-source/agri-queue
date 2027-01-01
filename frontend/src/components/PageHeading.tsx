@@ -9,6 +9,7 @@ const headings: Record<string, [string,string]> = {
   analytics: ['Analytics','chart'],
   anomalies: ['Anomalies','review'],
   settings: ['Audit trail','register'],
+  transfers: ['Student transfers','file'],
   cases: ['Review cases','mail'],
   security: ['Account security','key'],
   student: ['Student profile','books'],

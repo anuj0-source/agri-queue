@@ -22,7 +22,7 @@ interface FormModalProps {
 }
 
 const FOCUSABLE_SELECTOR =
-  'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'input:not([disabled]):not([type="hidden"]), .choice-trigger:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function FormModal({
   open,
@@ -56,7 +56,7 @@ export function FormModal({
       const panel = panelRef.current;
       if (!panel) return;
       const firstField = panel.querySelector<HTMLElement>(
-        '.vs-modal-body input:not([disabled]):not([type="hidden"]), .vs-modal-body select:not([disabled]), .vs-modal-body textarea:not([disabled])'
+        '.vs-modal-body input:not([disabled]):not([type="hidden"]), .vs-modal-body .choice-trigger:not([disabled]), .vs-modal-body textarea:not([disabled])'
       );
       (firstField ?? panel).focus();
     });

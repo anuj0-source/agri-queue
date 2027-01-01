@@ -1,0 +1,84 @@
+body:has(.student-history[open]){overflow:hidden}
+dialog.student-history{margin:auto;padding:0;width:min(790px,95vw);max-width:95vw;max-height:94dvh;border:0;border-radius:23px;color:#193f36;background:white;box-shadow:0 26px 100px #062d2840;overflow:hidden}
+.student-history::backdrop{background:#102d2a66;backdrop-filter:blur(6px)}
+.history-sheet{display:flex;flex-direction:column;max-height:92dvh;overflow-wrap:anywhere}
+.history-cover{display:flex;align-items:center;gap:21px;position:relative;padding:24px 62px 22px 30px;background:radial-gradient(#528c7c18 1px,transparent 1.2px) 0 0/14px 14px,linear-gradient(113deg,#fff6e3,#e0f3ea);flex:none}
+.history-portrait{width:84px;flex:none;background:#f8d598;border:4px solid white;box-shadow:0 3px 0 #d6d7bf;border-radius:50%;overflow:hidden}
+.history-cover .student-portrait{width:100%;display:block}
+.history-name{min-width:0}
+.history-name>span{font-size:11px;text-transform:uppercase;letter-spacing:.13em;font-weight:700;color:#427365}
+.history-name h2{font:560 clamp(23px,3vw,32px)/1.15 var(--font-serif);margin:4px 0 8px;letter-spacing:-.035em}
+.history-name p{display:flex;flex-wrap:wrap;gap:3px 18px;font-size:12px;color:#506e65}
+.history-name b{font-weight:600;color:#21493f}
+.history-flight{width:24%;margin-left:auto;flex-shrink:0}
+.history-cover button{position:absolute;top:15px;right:15px;border-radius:50%;padding:8px;background:#ffffffbf;cursor:pointer;border:1px solid #22584a26}
+.history-cover button:hover{background:white}
+.history-nav{display:flex;gap:18px;padding:0 26px;border-bottom:1px solid #dae7de;flex:none}
+.history-nav button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:52px;padding:0 5px;border-bottom:3px solid transparent;font-weight:570;color:#62766f;font-size:14px;cursor:pointer}
+.history-nav button[aria-pressed=true],.history-nav button:hover{border-color:#1f806b;color:#115e4e}
+.history-body{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#becec4 transparent;padding:24px 30px;font-size:14px;min-height:min(320px,48dvh)}
+.history-body h3,.history-body .academic-timeline>h3{font:560 22px/1.2 var(--font-serif);letter-spacing:-.025em;color:#194237;margin-bottom:18px}
+.history-body .academic-timeline.vs-card{border:0;box-shadow:none;padding:0}
+.content .history-body .academic-timeline>div{padding:0;border:0;margin:0}
+.history-body .academic-timeline>div::before{display:none}
+.history-body .academic-timeline>div+div{margin-top:24px;border-top:2px dashed #e2e8df;padding-top:22px}
+.term-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.term-heading .metric-art{--tint:#e4f2ee;width:54px;flex:none}
+.term-heading strong{font-size:15px;font-weight:650}
+.term-heading p{color:#58736a;font-size:13px;margin-top:3px}
+.term-heading .status{margin-left:auto;flex:none}
+.history-body .term-summary{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:9px;margin-bottom:18px}
+.term-summary>div{background:#eaf5ef;padding:12px 15px;border-radius:12px}
+.term-summary>div:nth-child(2){background:#fdf1dc}
+.term-summary>div:nth-child(3){background:#eaf2fa}
+.term-summary>div:nth-child(4){background:#f3edf9}
+.term-summary dt{font-size:12px;color:#50665e}
+.term-summary dd{margin-top:5px;font-weight:650;font-size:16px}
+.student-history .history-body details{border-radius:12px;border:1px solid #dde7df;padding:0 16px;box-shadow:none;background:#fff;font-size:14px}
+.student-history .history-body details[open]{padding-bottom:16px}
+.student-history .history-body details>summary{list-style:none;display:flex;align-items:center;gap:8px;flex-wrap:nowrap;min-height:50px;cursor:pointer;color:#24493e;padding:10px 0;font-weight:600;font-size:14px}
+.student-history .history-body details>summary::before,.history-body summary::-webkit-details-marker{display:none}
+.student-history .history-body summary:after{content:'';width:8px;height:8px;margin:0 5px 3px auto;flex:none;border:solid #528477;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.student-history .history-body details[open]>summary:after{transform:rotate(225deg);margin-bottom:-3px}
+.student-history .history-body details:hover{border-color:#9ac4b7}
+.history-body .changes p,.history-log li{position:relative;border-left:2px solid #d8e9df;padding:6px 0 15px 20px;margin:0 0 0 10px;font-size:13px;color:#43645a}
+.history-body .changes p:before{content:'';position:absolute;left:-5px;top:12px;border-radius:50%;background:#25816b;width:8px;height:8px}
+.history-log li{padding:3px 0 20px 28px}
+.history-log li>svg{position:absolute;left:-16px;top:0;background:#e0f1e8;box-shadow:0 0 0 4px white;padding:7px;width:30px;height:30px;border-radius:50%}
+.history-log li>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.history-log strong{font-size:15px;color:#1b4037}
+.history-log strong:first-letter{text-transform:uppercase}
+.history-log p{margin:5px 0}
+.history-log small{font-size:11px;color:#627770}
+.history-body .workflow form{max-width:100%;min-width:0;grid-template-columns:minmax(0,1fr)}
+.history-body form>*{max-width:100%;min-width:0}
+@media(max-width:650px){
+ .history-flight{display:none}
+ .history-cover{padding:16px 42px 16px 14px;gap:12px}
+ .history-cover button{top:10px;right:8px;padding:6px}
+ .history-portrait{width:57px;border-width:3px}
+ .history-nav{padding:0 5px;gap:0}
+ .history-nav button{flex:1;flex-direction:column;gap:3px;font-size:11px;padding:7px 0}
+ .history-body{padding:17px 13px}
+ .history-body .term-summary{grid-template-columns:1fr 1fr;gap:6px}
+ .term-summary>div{padding:9px 12px}
+ .term-summary dd{font-size:14px;margin-top:2px}
+ .term-heading{gap:6px;flex-wrap:wrap}
+ .term-heading .metric-art{display:none}
+ .term-heading .status{margin-left:0}
+ .student-history .history-body details{padding-inline:11px}
+}
+@media(max-height:520px){.history-sheet{overflow:auto}.history-body{overflow:visible;min-height:0}.history-flight,.history-portrait{display:none}.history-cover{padding-block:10px}}
+@media(prefers-reduced-motion:no-preference){
+ .student-history[open],.history-body>div:not([hidden]){animation:history-show .24s ease-out}
+ .history-flight g{animation:history-glide 4s ease-in-out infinite alternate}
+ .history-portrait .portrait-eyes{transform-box:fill-box;transform-origin:center;animation:history-blink 5s infinite}
+ .history-body summary:after{transition:transform .18s}
+ .history-body details[open]>:not(summary){animation:history-show .2s ease-out}
+}
+@keyframes history-show{from{opacity:0;transform:translateY(6px)}}
+@keyframes history-glide{to{transform:translate(8px,-6px)}}
+@keyframes history-blink{0%,55%,61%,100%{transform:scaleY(1)}58%{transform:scaleY(.08)}}
+
+body:has(.student-history[open]) .vs-toaster:not(.student-history .vs-toaster){display:none}
+.student-history .vs-toaster{position:absolute;top:12px;right:12px;max-width:calc(100% - 24px)}

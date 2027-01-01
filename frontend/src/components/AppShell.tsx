@@ -1,3 +1,5 @@
+import {Transfers} from './Transfers';
+import {ArrowLeftRight} from 'lucide-react';
 import '../styles/edition.css';
 import { PageHeading } from './PageHeading';
 import { Security, Cases } from './Workflows';
@@ -63,12 +65,13 @@ export function AppShell({
     .join('');
 
   const links=[...navItems];
+  links.push({id:'transfers',label:'Transfers',section:'Account',icon:<ArrowLeftRight size={16}/>});
   if(user.role!=='STUDENT')links.push({id:'cases',label:'Review cases',section:'Account',icon:<MessagesSquare size={16}/>});
   links.push({id:'security',label:'Account security',section:'Account',icon:<KeyRound size={16}/>});
   const page=links.find(item=>item.id===(extra||activeNav));
   function go(id:string,caseId?:number,target?:string){
     setFocus(caseId);
-    if(id==='cases'||id==='security')setExtra(id);
+    if(id==='transfers'||id==='cases'||id==='security')setExtra(id);
     else {setExtra('');onSelectNav(id,target);}
     close();
     window.scrollTo(0,0);
@@ -109,7 +112,7 @@ export function AppShell({
       </header>
       <main className="content" data-page={page?.id}>
         {page && page.id !== 'dashboard' && <PageHeading page={page.id} student={user.role==='STUDENT'}/>}
-        {extra==='security'?<Security admin={user.role==='AICTE_ADMIN'}/>:extra==='cases'?<Cases key={focus} admin={user.role==='AICTE_ADMIN'} focus={focus}/>:children}
+        {extra==='transfers'?<Transfers role={user.role}/>:extra==='security'?<Security admin={user.role==='AICTE_ADMIN'} studentEmail={user.role==='STUDENT'?user.email:undefined}/>:extra==='cases'?<Cases key={focus} admin={user.role==='AICTE_ADMIN'} focus={focus}/>:children}
       </main>
     </div>
   </div>;

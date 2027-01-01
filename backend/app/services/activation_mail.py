@@ -195,3 +195,13 @@ async def worker():
         except Exception:
             logging.getLogger(__name__).error("Activation queue unavailable. Retrying.")
         await asyncio.sleep(3)
+
+
+def send_address_code(address, code):
+    message = EmailMessage()
+    message["From"] = get_settings().SMTP_FROM
+    message["To"] = address
+    message["Subject"] = "Confirm your new Vidya Setu sign-in email"
+    message.set_content(f"Enter this code in Account security within 15 minutes.\n\n{code}\n\n"
+                        "Never share it. Ignore this email if you did not request a change.")
+    transmit(message)

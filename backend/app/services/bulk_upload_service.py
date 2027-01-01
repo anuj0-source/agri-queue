@@ -64,6 +64,8 @@ def _extract_rows(filename: str, content: bytes) -> tuple[list[str], list[dict[s
         headers = [h.strip().lower() for h in reader.fieldnames if h is not None]
         rows = []
         for raw_row in reader:
+            if None in raw_row:
+                raise ValueError("A row has extra fields. Check column headings and commas.")
             normalized = {
                 (k.strip().lower() if k else ""): (v.strip() if isinstance(v, str) else v)
                 for k, v in raw_row.items()
@@ -73,9 +75,15 @@ def _extract_rows(filename: str, content: bytes) -> tuple[list[str], list[dict[s
         return headers, rows
 
     if lower.endswith(".xlsx"):
-        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
-        ws = wb.active
-        all_rows = list(ws.iter_rows(values_only=True))
+        from zipfile import BadZipFile
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+            try:
+                all_rows = list(wb.active.iter_rows(values_only=True)) if wb.active else []
+            finally:
+                wb.close()
+        except (BadZipFile, KeyError, OSError) as exc:
+            raise ValueError("Could not read the Excel workbook. Save it as XLSX and retry.") from exc
         if not all_rows:
             raise ValueError("Excel workbook is empty.")
         headers = [str(c).strip().lower() if c is not None else "" for c in all_rows[0]]
@@ -100,9 +108,10 @@ def process_bulk_upload(
     institution: Institution,
     filename: str,
     content: bytes,
+    prepared=None,
 ) -> BulkUploadBatch:
     """Parse and reconcile a CSV/XLSX student upload with row-level partial success."""
-    headers, rows = _extract_rows(filename, content)
+    headers, rows = prepared or _extract_rows(filename, content)
     missing_cols = sorted(REQUIRED_COLUMNS - set(headers))
     if missing_cols:
         raise ValueError(f"Missing required column(s): {', '.join(missing_cols)}")
@@ -213,12 +222,14 @@ def process_bulk_upload(
             )
 
             if existing_enr is not None and existing_identity is not None:
-                if existing_enr.enrolment_status in ("REMOVED", "PENDING_REVIEW") or existing_enr.validation_status == "REVIEW_REQUIRED":
+                if existing_enr.enrolment_status in ("REMOVED", "TRANSFERRED", "PENDING_REVIEW") or existing_enr.validation_status == "REVIEW_REQUIRED":
                     raise ValueError("Archived or pending enrolment cannot be overwritten by upload.")
                 if row.get("current_semester") in ("", None):
                     current_semester = existing_enr.current_semester
                 if row.get("enrolment_status") in ("", None):
                     enrolment_status = existing_enr.enrolment_status
+                if enrolment_status=="COMPLETED" and existing_enr.enrolment_status!="COMPLETED":
+                    raise ValueError("Complete graduation through Student history.")
                 touched_enrolment_ids.add(existing_enr.id)
                 name_conflict = existing_enr.submitted_name.strip().lower() != full_name.lower()
                 dob_conflict = existing_enr.submitted_dob != dob
@@ -374,7 +385,7 @@ def process_bulk_upload(
                         "institution_student_id": inst_stu_id,
                         "severity": "WARNING",
                         "code": "DUPLICATE_FLAGGED",
-                        "message": "Enrolment saved, but duplicate/consistency flag raised for review.",
+                        "message": "Duplicate or inconsistent admission. Additional enrolments require review.",
                     }
                 )
             if outcome.intake_warning:

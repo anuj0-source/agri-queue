@@ -110,7 +110,7 @@ def submit_correction_request(
     if not enrolment or enrolment.student_identity_id != current_user.student_identity_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Enrolment record not found.")
 
-    if enrolment.enrolment_status == "REMOVED":
+    if enrolment.enrolment_status in ("REMOVED","TRANSFERRED"):
         raise HTTPException(409, "This enrolment has been archived.")
     field = payload.requested_field.strip()
     value = payload.requested_value.strip()

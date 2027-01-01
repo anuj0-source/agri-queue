@@ -105,3 +105,56 @@ class Progress(Base):
     alumni: Mapped[str | None]
     serial: Mapped[str | None] = mapped_column(unique=True)
     snapshot: Mapped[str | None] = mapped_column(Text)
+
+
+class SubjectBacklog(Base):
+    __tablename__ = "subject_backlogs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enrolment_id: Mapped[int] = mapped_column(ForeignKey("enrolments.id"), index=True)
+    semester: Mapped[int]
+    subject: Mapped[str]
+    marks: Mapped[int | None]
+    recorded: Mapped[date]
+    cleared: Mapped[date | None]
+    result: Mapped[int | None]
+
+
+class EmailChange(Base):
+    __tablename__ = "student_email_changes"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    address: Mapped[str]
+    token: Mapped[str]
+    expires: Mapped[int]
+
+
+class Transfer(Base):
+    __tablename__ = "student_transfers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source: Mapped[int] = mapped_column(ForeignKey("enrolments.id"),index=True)
+    destination: Mapped[int] = mapped_column(ForeignKey("courses.id"))
+    # A unique non-null source reserves a pending request, including on SQLite.
+    pending: Mapped[int | None] = mapped_column(unique=True)
+    admitted: Mapped[int | None] = mapped_column(ForeignKey("enrolments.id"),unique=True)
+    state: Mapped[str]
+    reason: Mapped[str]
+    decision: Mapped[str | None]
+    updated: Mapped[datetime] = mapped_column(default=utc_now,onupdate=utc_now)
+
+
+class CreditEntry(Base):
+    __tablename__ = "credit_entries"
+    __table_args__ = (UniqueConstraint("enrolment_id","code"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    enrolment_id: Mapped[int] = mapped_column(ForeignKey("enrolments.id"),index=True)
+    semester: Mapped[int]
+    code: Mapped[str]
+    title: Mapped[str]
+    credits: Mapped[float]
+    points: Mapped[float]
+    transferred: Mapped[bool] = mapped_column(default=False)
+
+
+class CreditTarget(Base):
+    __tablename__ = "course_credit_targets"
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"),primary_key=True)
+    required: Mapped[float]

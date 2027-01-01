@@ -9,8 +9,8 @@ function Tree({x, y, scale = 1, color = '#184d43'}: {x:number;y:number;scale?:nu
   </g>
 }
 
-export function Campus() {
-  return <svg className="campus" viewBox="0 0 800 530" fill="none" aria-hidden="true">
+export function Campus({illustrated=false}:{illustrated?:boolean}) {
+  return <svg width={illustrated?800:undefined} height={illustrated?530:undefined} className={illustrated?'scene-college':'campus'} viewBox="0 0 800 530" fill="none" aria-hidden="true">
     <defs>
       <pattern id="hatch" patternUnits="userSpaceOnUse" width="4" height="4"><path d="M0 4L4 0" stroke="#174d42" opacity=".28"/></pattern>
       <pattern id="stone" patternUnits="userSpaceOnUse" width="26" height="15"><path d="M0 0H26M0 7H26M6 0V7M19 7V15" stroke="#567667" opacity=".22"/></pattern>
@@ -33,9 +33,11 @@ export function Campus() {
       </g>
       <g id="bird"><path d="M-15 0Q-5-1 0 6Q4-5 16-7" stroke="#204e42" strokeWidth="2.4" strokeLinecap="round"/></g>
     </defs>
+    {!illustrated&&<>
     <circle cx="545" cy="188" r="113" fill="#edb36b"/>
     <path d="M122 154h153m-197 9h135M512 104h170m-128 9h177M35 238h136m350-61h163" stroke="#fbf5df" strokeWidth="4"/>
     <use href="#bird" x="260" y="87"/><use href="#bird" x="218" y="109"/><use href="#bird" x="190" y="76"/>
+    </>}
     <path d="M0 265Q110 180 251 259T480 238Q650 150 800 210V492H0Z" fill="#bfd2ba"/>
     <path d="M0 310Q193 229 390 308T800 238V441H0Z" fill="#92b7a3"/>
     {repeat(22).map(i=><circle key={i} cx={i*40} cy={310+Math.sin(i)*14} r="37" fill="#759e88"/>)}
@@ -49,6 +51,7 @@ export function Campus() {
     <path d="M337 149H463" stroke="#d2bf91" strokeWidth="6"/>
     <circle cx="400" cy="218" r="32" fill="#faf0d4" stroke="#174d42" strokeWidth="5"/>
     {repeat(12).map(i=><path key={i} d="M400 190v5" transform={`rotate(${i*30} 400 218)`} stroke="#174d42" strokeWidth="2"/>)}
+    {illustrated&&<path className="clock-second" stroke="#dc6f38" strokeWidth="2.6" d="M400 225V193"/>}
     <path d="M387 209L400 218L416 205" stroke="#174d42" strokeWidth="4"/>
     <path d="M345 187v63M455 187v63" stroke="#174d42" strokeWidth="9"/>
     <path d="M284 319L400 254L516 319V433H284Z" fill="#eee5c9"/>

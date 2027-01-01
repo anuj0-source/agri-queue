@@ -1,0 +1,68 @@
+.atlas {container-type:inline-size;overflow:hidden;color:#174b43}
+.atlas-top,.atlas-top h2,.atlas-top>div,.atlas-summary{display:flex;align-items:center;gap:10px}
+.atlas-top,.atlas-summary{padding:16px 22px;flex-wrap:wrap}
+.atlas-top{justify-content:space-between}
+.atlas-top h2{font:600 22px/1.2 "Source Serif 4",Georgia,serif}
+.atlas-top .choice-trigger,.atlas-top button{border:1px solid #ceddd7;background:white;border-radius:10px;padding:0 12px;height:40px;font:inherit;color:inherit;cursor:pointer}
+.atlas-top .choice-trigger{max-width:190px}
+.atlas-top button:hover{background:#eff7f1}
+.atlas-summary{gap:10px 24px;color:#46635e;font-size:13px}
+.atlas-summary b,.atlas-summary strong{color:#123f36;font-size:15px}
+.atlas-summary button{margin-left:auto}
+.atlas-water{position:relative;isolation:isolate;background:radial-gradient(#397d7112 1px,transparent 1.3px) 0 0/15px 15px,linear-gradient(160deg,#eff9f4,#d6efeb);border-block:1px solid #d5e5df}
+.atlas-map{position:relative;height:clamp(470px,51cqw,675px);width:100%;display:block;margin:auto;padding:12px 0 16px}
+.atlas-land{stroke:#33665a;stroke-width:1.45;stroke-linejoin:round;filter:drop-shadow(0 4px 0 #518476) drop-shadow(0 9px 5px #18594b29)}
+.atlas-land g{cursor:pointer;outline:none}
+.atlas-land path{transition:fill .36s}
+.atlas-highlight{pointer-events:none;stroke:#b55620;fill:#ffb24c80;stroke-width:3;stroke-linejoin:round}
+.atlas-land g:focus-visible path{stroke:#913f18;stroke-width:4}
+.atlas-marker{filter:drop-shadow(0 2px 0 #15382e4d);animation:atlas-pop .42s cubic-bezier(.22,1.5,.48,1)}
+.atlas-scene{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.atlas-boat{animation:atlas-sail 4s ease-in-out infinite}
+.atlas-plane,.atlas-sky{animation:atlas-float 7s ease-in-out infinite}
+.atlas-sky{animation-duration:12s}
+.atlas-readout,.atlas-key,.atlas-source{position:absolute;left:3%;line-height:1.35}
+.atlas-readout,.atlas-key{pointer-events:none}
+.atlas-readout{top:7%;width:21%;font-weight:650;font-size:clamp(15px,1.65cqw,24px)}
+.atlas-readout strong{display:block;font:600 clamp(24px,4cqw,52px)/1.2 Georgia,serif;letter-spacing:-.04em;margin:4px 0}
+.atlas-readout small{font-size:14px;font-weight:500}
+.atlas-key{left:auto;right:3%;bottom:6%;width:clamp(130px,18cqw,195px);font-size:12px;font-weight:600}
+.atlas-key div{display:flex;justify-content:space-between;align-items:center;gap:3px}
+.atlas-key i,.atlas-key b{display:inline-block;border-radius:3px;height:11px;flex:1;margin-block:6px}
+.atlas-key b{width:11px;border:1px solid #7f9d8f;margin:0 6px 0 0;vertical-align:middle}
+.atlas-source{bottom:12px;font-size:11px;color:#436963}
+.atlas-source:hover{text-decoration:underline}
+@keyframes atlas-pop{from{transform:scale(.5);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes atlas-sail{50%{transform:translate(4px,-4px) rotate(-3deg)}}
+@keyframes atlas-float{50%{transform:translate(-10px,-5px)}}
+@container (max-width: 900px){
+ .atlas-scene{width:100%;height:auto;top:10%}
+ .atlas-readout{width:25%}
+ .atlas-key{right:2%;bottom:3%}
+}
+@container (max-width: 740px){
+ .atlas-top{padding:14px}
+ .atlas-top>div{width:100%;display:grid;grid-template-columns:1fr 1fr auto;gap:6px}
+ .atlas-top .choice-trigger{min-width:0;width:100%;max-width:none;font-size:13px;padding:0 5px}
+ .atlas-water{display:flex;flex-direction:column;align-items:center;padding:12px}
+ .atlas-scene{display:none}
+ .atlas-map{height:auto;max-width:430px;padding:0}
+ .atlas-readout,.atlas-key,.atlas-source{position:static;width:auto}
+ .atlas-readout{order:-1;width:100%;text-align:center}
+ .atlas-readout strong{display:inline;font-size:21px;margin-inline:8px}
+ .atlas-readout small{font-size:12px}
+ .atlas-key{width:75%;max-width:240px}
+ .atlas-source{margin-top:12px}
+ .atlas-summary{padding:12px;gap:5px 14px}
+ .atlas-summary strong{width:100%}
+}
+@media(prefers-reduced-motion:reduce){.atlas-water *{animation:none!important;transition:none!important}}
+
+.atlas .atlas-top .choice-trigger{max-width:205px}
+@container (max-width: 740px){
+ .atlas .atlas-top .choice-trigger{max-width:none}
+}
+@container (max-width: 440px){
+ .atlas-top>div{grid-template-columns:minmax(0,1fr) auto}
+ .atlas-top .choice-trigger:first-child{grid-column:1/-1}
+}

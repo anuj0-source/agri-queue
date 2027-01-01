@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, Send, TriangleAlert, X } from 'lucide-react';
+import { ConfirmationArt } from './ConfirmationArt';
 import { ActionButton } from './ActionButton';
 import './confirmation.css';
 
@@ -33,6 +34,7 @@ export function useConfirmation() {
   const confirmation = createPortal(
     <dialog ref={dialog} className="confirm-dialog" data-tone={options?.tone}
       aria-labelledby={id+"-title"} aria-describedby={id+"-description"}
+      onKeyDown={event=>{if(event.key==='Escape')event.stopPropagation()}}
       onClick={event => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
@@ -42,14 +44,14 @@ export function useConfirmation() {
       }}>
       <form method="dialog">
         <header>
-          <span><Icon size={21} /></span>
+          {options && <ConfirmationArt tone={options.tone}/>}
           <button type="submit" value="cancel" aria-label="Close dialog"><X size={19}/></button>
         </header>
         <h2 id={id+"-title"}>{options?.title}</h2>
         <p id={id+"-description"}>{options?.description}</p>
         <footer>
           <ActionButton type="submit" className="confirm-cancel" variant="outline" value="cancel">Cancel</ActionButton>
-          <ActionButton type="submit" value="accept">{options?.action}</ActionButton>
+          <ActionButton type="submit" value="accept" icon={<Icon size={16} aria-hidden="true"/>}>{options?.action}</ActionButton>
         </footer>
       </form>
     </dialog>, document.body

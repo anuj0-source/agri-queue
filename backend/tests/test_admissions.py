@@ -4,10 +4,11 @@ from tests.conftest import auth_headers
 from app.services.admissions import study_year
 
 
-def test_annual_progress():
-    record = SimpleNamespace(admission_date=date(2025, 8, 3), enrolment_status="ACTIVE")
-    assert study_year(record, date(2026, 8, 2)) == 1
-    assert study_year(record, date(2026, 8, 3)) == 2
+
+
+def test_semester_year():
+    for term in range(1, 13):
+        assert study_year(SimpleNamespace(current_semester=term)) == (term+1)//2
 
 
 def test_institution_flag_referral(client, db_session):

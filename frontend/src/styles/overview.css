@@ -83,7 +83,7 @@
 .dash-panel {padding:23px 25px;display:flex;flex-direction:column}
 .panel-title {display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .panel-title .caption {margin-top:3px}
-.content .capacity select {min-height:32px;font-size:12px;padding:4px 8px}
+.content .capacity .choice-trigger {min-height:32px;font-size:12px;padding:4px 8px}
 .caption {font-size:13px;color:var(--muted)}
 .legend {display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
 .legend span {display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:550;color:#4d5f58;background:#f5f8f6;border:1px solid #e8eeea;padding:4px 10px;border-radius:99px}
@@ -153,7 +153,7 @@
   .bar-label {align-items:flex-start;flex-wrap:wrap;gap:5px}
   .bar-label>span {white-space:normal;overflow-wrap:anywhere}
   .capacity .panel-title {flex-wrap:wrap}
-  .content .capacity select {min-width:100px}
+  .content .capacity .choice-trigger {min-width:100px}
   .kpi {padding:16px}
   .kpi strong {font-size:27px}
   .recent-entry {grid-template-columns:34px minmax(0,1fr) auto;gap:10px;padding:12px 16px}

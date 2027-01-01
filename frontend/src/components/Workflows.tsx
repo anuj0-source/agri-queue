@@ -1,4 +1,6 @@
+import {Dropdown} from './Dropdown';
 import {useEffect, useRef, useState, type FormEvent} from 'react';
+import {PromotionReview} from './PromotionReview';
 import {toast} from './toastStore';
 import {Check, Copy} from 'lucide-react';
 import {apiRequest, downloadFile} from '../api/client';
@@ -110,11 +112,11 @@ function IssuedCode({code, hide}: {code: string; hide: () => void}) {
   </div>;
 }
 
-export function IssueCode({eid}:{eid?:number}){
+export function IssueCode({eid,expanded}:{eid?:number;expanded?:boolean}){
   const [code,set]=useState('');
   const [error,fail]=useState('');
   const {ask,confirmation}=useConfirmation();
-  return <details className="workflow">
+  return <details open={expanded} className="workflow">
     <summary>{eid?'Student activation':'Issue an account reset'}</summary>
     <p>Verify the recipient’s identity first. Give the code to them privately. It expires after 30 minutes.</p>
     <form onSubmit={async e=>{
@@ -132,7 +134,7 @@ export function IssueCode({eid}:{eid?:number}){
   </details>;
 }
 
-export function Security({admin}:{admin:boolean}){
+export function Security({admin,studentEmail}:{admin:boolean;studentEmail?:string}){
   const [mfa,setMfa]=useState(false);
   const [key,setKey]=useState('');
 
@@ -164,6 +166,7 @@ export function Security({admin}:{admin:boolean}){
         <Button type="submit" variant="outline" value="password">Change password</Button>
       </form>
       {error && <p role="alert">{error}</p>}
+      {studentEmail && <EmailChange current={studentEmail} mfa={mfa}/>}
       {admin && <IssueCode/>}
   </section>;
 }
@@ -204,15 +207,15 @@ export function Progression({courses}:{courses:IntakeSummary[]}){
   const plan=rows.find(p=>p.course_id===cid);
   const {ask,confirmation}=useConfirmation();
   return <details ref={panel} className="vs-card workflow">
-    <summary>Automatic semester progression</summary>
-    <p>Set the start of semester 2 for a cohort. Active students advance on the schedule up to the final semester. Completion stays manual.</p>
-    <select aria-label="Course for progression" disabled={saving} value={cid} onChange={e=>set(+e.target.value)}>
+    <summary>Semester progression</summary>
+    <p>Save a course calendar for graduation checks. Leave automation off to review and promote selected students, or enable it for scheduled advancement.</p>
+    <Dropdown aria-label="Course for progression" disabled={saving} value={cid} onChange={e=>set(+e.target.value)}>
       <option value={0}>Choose a course</option>{courses.map(c=><option key={c.course_id} value={c.course_id}>{c.course_name} · {c.branch} · {c.academic_year}</option>)}
-    </select>
+    </Dropdown>
     {!!cid && <form key={cid+JSON.stringify(plan)} onSubmit={async e=>{
       e.preventDefault();
       const data=new FormData(e.currentTarget);
-      if(!await ask({title:'Save semester plan?',description:'Any overdue advances will apply immediately. Earlier semesters will not be restored.',action:'Save plan',tone:'approve'}))return;
+      if(!await ask({title:'Save semester plan?',description:data.has('enabled')?'Any overdue advances will apply immediately. Earlier semesters will not be restored.':'Automatic promotion will be off. Review and promote eligible students manually.',action:'Save plan',tone:'approve'}))return;
       setSaving(true);
       await save(async()=>{
         await post('/schedules/'+cid,{
@@ -230,21 +233,23 @@ export function Progression({courses}:{courses:IntakeSummary[]}){
       <label>Semester 2 begins<input name="first" type="date" required defaultValue={plan?.first}/></label>
       <label>Months per semester<input name="months" type="number" min={1} max={12} required defaultValue={plan?.months??6}/></label>
       <label>Final semester<input name="maximum" type="number" required min={2} max={12} defaultValue={plan?.maximum??8}/></label>
-      <label><input name="enabled" type="checkbox" defaultChecked={plan?.enabled??false}/> Enable schedule</label>
+      <label><input name="enabled" type="checkbox" defaultChecked={plan?.enabled??false}/> Enable automatic promotion</label>
       <Button type="submit" disabled={saving}>{saving?'Saving…':'Save schedule'}</Button>
     </form>}
+    {plan && !plan.enabled && <PromotionReview key={cid} courseId={cid} maximum={plan.maximum}/>}
     {error}{confirmation}
   </details>;
 }
 
 type Award={id:number;institution:string;course:string;title:string;attached:boolean;kind:string;editable:boolean;awarded:string;semester:number};
-export function Records({sid,student}:{sid:number;student?:EnrolmentRecord}){
+export function Records({sid,student,expanded}:{sid:number;student?:EnrolmentRecord;expanded?:boolean}){
   const {rows,save,error}=useRows<Award>('/achievements/'+sid);
   const {ask,confirmation}=useConfirmation();
   const edit=student && ['ACTIVE','COMPLETED'].includes(student.enrolment_status);
-  return <details className="vs-card workflow">
+  return <details open={expanded} className="vs-card workflow">
     <summary>Results, qualifications and graduation documents ({rows.length})</summary>
-    {rows.map(a=><div className="thread-entry" key={a.id}>
+    {expanded&&!rows.length&&!edit&&<p>No documents recorded yet.</p>}
+    {rows.map(a=><div className="thread-entry"  key={a.id}>
       <strong>{a.kind} · {a.title}</strong>
       <p>{a.institution} · {a.course} · Semester {a.semester} · {a.awarded}</p>
       {a.attached && <Button size="sm" variant="outline" onClick={()=>save(()=>downloadFile('/achievements/'+sid+'/'+a.id+'/file','academic-record.pdf'))}>Download PDF</Button>}
@@ -258,7 +263,7 @@ export function Records({sid,student}:{sid:number;student?:EnrolmentRecord}){
       void save(async()=>{await apiRequest('/achievements/'+student.id,{method:'POST',body:new FormData(form)});form.reset();});
     }}>
       <strong>New entry · {student.branch}</strong>
-      <select name="kind"><option>Result</option><option>Qualification</option><option>Graduation</option></select>
+      <Dropdown name="kind"><option>Result</option><option>Qualification</option><option>Graduation</option></Dropdown>
       <input required name="title" placeholder="Result or qualification" maxLength={300}/>
       <label>Semester<input type="number" name="semester" defaultValue={student.current_semester} min={1} max={12} required/></label>
       <label>Award date<input name="awarded" type="date" required min={student.admission_date}/></label>
@@ -287,5 +292,45 @@ export function ConsentSettings({wallet}:{wallet:StudentWalletData}){
     })}
     {rows.map((r,i)=><p key={i}>{r.name} · {r.granted?'Granted':'Revoked'} · {new Date(r.created).toLocaleString()}</p>)}
     {error}{confirmation}
+  </details>;
+}
+
+
+function EmailChange({current,mfa}:{current:string;mfa:boolean}){
+  const [address,setAddress]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [error,fail]=useState('');
+  return <details>
+    <summary>Change sign-in email</summary>
+    <p>Current email · {current}</p>
+    <form key={address} onSubmit={async e=>{
+      e.preventDefault();
+      const fields=Object.fromEntries(new FormData(e.currentTarget));
+      setBusy(true);fail('');
+      try {
+        if(address){
+          const recovery=await post<string>('/accounts/email/confirm',{email:address,code:fields.code});
+          window.dispatchEvent(new CustomEvent('recovery-issued',{detail:recovery}));
+        }else{
+          await post('/accounts/email/request',fields);
+          setAddress(String(fields.email).trim());
+        }
+      }catch(err){fail(errorText(err))}
+      finally{setBusy(false)}
+    }}>
+      {address?<>
+        <p role="status">Enter the code sent to {address} within 15 minutes. Confirming signs you out of all sessions and replaces your recovery code.</p>
+        <label>Verification code<input name="code" required minLength={16} autoComplete="one-time-code"/></label>
+      </>:<>
+        <label>New email address<input name="email" type="email" required/></label>
+        <label>Current password<input name="password" type="password" autoComplete="current-password" required/></label>
+        {mfa && <label>Authenticator code<input name="otp" inputMode="numeric" required pattern="[0-9]{6}"/></label>}
+      </>}
+      {error && <p role="alert">{error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy}>{address?'Verify and change email':'Send verification code'}</Button>
+        {address && <Button variant="outline" disabled={busy} onClick={()=>{setAddress('');fail('')}}>Request another code</Button>}
+      </div>
+    </form>
   </details>;
 }

@@ -17,7 +17,7 @@ from app.core.security import hash_password, verify_password
 from app.core.responses import ok_response
 from app.core.vault import seal, reveal
 from app.models.student import StudentIdentity, Enrolment
-from app.models.workflows import Access, ActivationMail, MailReset
+from app.models.workflows import Access, ActivationMail, MailReset, EmailChange
 from app.models.user import User
 from app.services.audit_service import record_audit_event
 
@@ -128,6 +128,7 @@ def password(value):
 
 
 def rotate(db, user, access, action):
+    db.execute(delete(EmailChange).where(EmailChange.user_id == user.id))
     db.execute(delete(MailReset).where(MailReset.user_id == user.id))
     recovery = secrets.token_urlsafe(24)
     access.recovery = digest(recovery)
@@ -308,3 +309,49 @@ def resend(eid: int, data: Address, actor=Depends(require_roles("INSTITUTION_ADM
         db.rollback()
         raise HTTPException(409, "This email is unavailable.") from None
     return ok_response(True)
+
+
+class ChangeAddress(Address):
+    password: str
+    otp: str = ""
+
+
+class ConfirmAddress(Address):
+    code: str = Field(min_length=16, max_length=128)
+
+
+@router.post("/email/request", dependencies=[Depends(rate_limit(5,300,"change-address"))])
+def request_address(data: ChangeAddress, user=Depends(require_roles("STUDENT")), db: Session = Depends(get_db)):
+    from app.services.activation_mail import send_address_code
+    if not get_settings().mail_ready:
+        raise HTTPException(503,"Email delivery is unavailable.")
+    if not verify_password(data.password,user.password_hash):
+        raise HTTPException(400,"Incorrect current password.")
+    address = data.email.lower()
+    if address == user.email or db.scalar(select(User.id).where(User.email==address)):
+        raise HTTPException(409,"Choose a different, unused email address.")
+    verify_factor(db,account(db,user),data.otp)
+    code = secrets.token_urlsafe(24)
+    db.merge(EmailChange(user_id=user.id,address=address,token=digest(code),expires=int(time.time())+900))
+    audit(db,user,user,"EMAIL_CHANGE_REQUESTED")
+    db.commit()
+    try:
+        send_address_code(address,code)
+    except (OSError,ValueError):
+        raise HTTPException(503,"Could not deliver the email. Check the address and try again.") from None
+    return ok_response(True)
+
+
+@router.post("/email/confirm", dependencies=[Depends(rate_limit(10,300,"confirm-address"))])
+def confirm_address(data: ConfirmAddress, user=Depends(require_roles("STUDENT")), db: Session = Depends(get_db)):
+    address = data.email.lower()
+    consumed = db.execute(delete(EmailChange).where(EmailChange.user_id == user.id,
+        EmailChange.address == address, EmailChange.token == digest(data.code), EmailChange.expires > time.time()))
+    if not consumed.rowcount:
+        raise HTTPException(400,"Invalid or expired email verification code.")
+    try:
+        user.email = address
+        return rotate(db,user,account(db,user),"STUDENT_EMAIL_CHANGED")
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409,"This address is no longer available.") from None

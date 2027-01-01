@@ -1,11 +1,13 @@
+import {Dropdown} from './Dropdown';
 import { useState, type ReactNode } from 'react';
 import {
-  ArrowRight, ChevronRight, BookOpen, Users, Building2, Gauge, Armchair,
+  ArrowRight, ChevronRight,
   CheckCircle2,
 } from 'lucide-react';
 import type { EnrolmentRecord, IntakeSummary } from '../types/api';
 import { StatusBadge } from './StatusBadge';
-import { Campus } from './Campus';
+import { MetricArt } from "./MetricArt";
+import { CampusScene } from './CampusScene';
 
 interface OverviewProps {
   courses: IntakeSummary[];
@@ -37,10 +39,10 @@ function Capacity({ courses, open }: { courses: IntakeSummary[]; open: () => voi
   return <section className="vs-card dash-panel capacity">
     <div className="panel-title">
       <div><h2>Course capacity</h2><p className="caption">Active enrolments against permitted seats</p></div>
-      <select aria-label="Filter capacity by academic year" value={year} onChange={e => setYear(e.target.value)}>
+      <Dropdown aria-label="Filter capacity by academic year" value={year} onChange={e => setYear(e.target.value)}>
         <option value="">All years</option>
         {years.map(y => <option key={y}>{y}</option>)}
-      </select>
+      </Dropdown>
     </div>
     <div className="legend">
       <span className="lg-ok"><i />Within intake <b>{count('WITHIN_INTAKE')}</b></span>
@@ -78,19 +80,19 @@ export function Overview({ courses, students, institutions, reviews, actions, on
   const utilTone = util > 100 ? 'Over capacity' : util >= 85 ? 'Near capacity' : 'Healthy headroom';
 
   const metrics = [
-    { label: 'Active enrolments', value: fmt(active), Icon: Users, tone: 'pine', note: `across ${fmt(courses.length)} course intakes` },
-    { label: 'Permitted seats', value: fmt(seats), Icon: Armchair, tone: 'sand', note: `${fmt(Math.max(seats - active, 0))} seats still available` },
+    { label: 'Active enrolments', value: fmt(active), art: 'Users', tone: 'pine', note: `across ${fmt(courses.length)} course intakes` },
+    { label: 'Permitted seats', value: fmt(seats), art: 'Armchair', tone: 'sand', note: `${fmt(Math.max(seats - active, 0))} seats still available` },
     institutions === undefined
-      ? { label: 'Courses', value: fmt(courses.length), Icon: BookOpen, tone: 'slate', note: over ? `${over} over approved intake` : 'All within approved intake' }
-      : { label: 'Institutions', value: fmt(institutions), Icon: Building2, tone: 'slate', note: 'registered on VIDYA-SETU' },
-    { label: 'Seat utilisation', value: seats ? util + '%' : '—', Icon: Gauge, tone: util > 100 ? 'clay' : 'plum', note: utilTone, bar: Math.min(util, 100) },
+      ? { label: 'Courses', value: fmt(courses.length), art: 'BookOpen', tone: 'slate', note: over ? `${over} over approved intake` : 'All within approved intake' }
+      : { label: 'Institutions', value: fmt(institutions), art: 'Building2', tone: 'slate', note: 'registered on VIDYA-SETU' },
+    { label: 'Seat utilisation', value: seats ? util + '%' : '—', art: 'Gauge', tone: util > 100 ? 'clay' : 'plum', note: utilTone, bar: Math.min(util, 100) },
   ];
   const displayName = hero.name.replace(/\s*\([^)]*\)\s*$/, '').trim();
   const today = new Intl.DateTimeFormat('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format();
 
   return <div className="overview">
     <section className="welcome">
-      <Campus />
+      <CampusScene />
       <div className="welcome-text">
         <div className="welcome-date">{today}</div>
         <h1>{greeting()}, <span>{displayName}</span></h1>
@@ -107,8 +109,8 @@ export function Overview({ courses, students, institutions, reviews, actions, on
     </section>
 
     <div className="kpis">
-      {metrics.map(({ label, value, Icon, tone, note, bar }, i) => <div key={label} className={'vs-card kpi kpi-' + tone} style={{ animationDelay: i * 60 + 'ms' }}>
-        <div className="kpi-top"><span>{label}</span><i><Icon size={18} /></i></div>
+      {metrics.map(({ label, value, art, tone, note, bar }, i) => <div key={label} className={'vs-card kpi kpi-' + tone} style={{ animationDelay: i * 60 + 'ms' }}>
+        <div className="kpi-top"><span>{label}</span><MetricArt kind={art} utilisation={util}/></div>
         <strong>{value}</strong>
         {bar !== undefined && <div className="kpi-bar"><i style={{ width: bar + '%' }} /></div>}
         <small>{note}</small>

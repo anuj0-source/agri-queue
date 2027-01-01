@@ -36,7 +36,7 @@
 }
 :root {--ink: #172f29; --muted:#60726c; --pine:#105b4d; --hair:#dfe3d9; --paper:#f8f8f3}
 body {font-family:var(--font-sans); color:var(--ink); background:var(--paper); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums}
-button:not(:disabled),select {cursor:pointer}
+button:not(:disabled),.choice-trigger {cursor:pointer}
 button:disabled {cursor:default; opacity:.55}
 :focus-visible {outline:3px solid #489680;outline-offset:3px}
 .wordmark {display:flex;align-items:center;gap:10px;font:650 27px/1 var(--font-serif);letter-spacing:-1.2px;color:#123e34;white-space:nowrap}

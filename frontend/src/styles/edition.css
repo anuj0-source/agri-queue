@@ -58,10 +58,10 @@
 .record:nth-of-type(3n) .student-name>span {background:#e7edf1;color:#3e6471}
 .record .student-name strong {letter-spacing:-.015em}
 .content .directory-tools {gap:12px}
-.content .directory-tools :is(input,select) {min-height:42px}
+.content .directory-tools :is(input,.choice-trigger) {min-height:42px}
 .content .directory-footer {background:#fdfdf9;border-radius:0 0 12px 12px}
 .content .directory-footer button {background:white}
-.content form :is(input,select,textarea):focus-visible {border-color:#39856e;outline:3px solid #dceddf}
+.content form :is(input,.choice-trigger,textarea):focus-visible {border-color:#39856e;outline:3px solid #dceddf}
 .content [type=checkbox] {accent-color:var(--pine)}
 .content form label {line-height:1.5}
 .content form.vs-card,.content .record-fields {row-gap:19px}

@@ -236,7 +236,7 @@ body:has(.vs-modal-backdrop) {
   line-height: 1.35;
 }
 
-.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea) {
+.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), .choice-trigger, textarea) {
   display: block;
   width: 100%;
   min-height: 41px;
@@ -258,16 +258,16 @@ body:has(.vs-modal-backdrop) {
   padding-block: 10px;
 }
 
-.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea)::placeholder {
+.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), .choice-trigger, textarea)::placeholder {
   color: #8c9c95;
 }
 
-.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):hover {
+.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), .choice-trigger, textarea):hover {
   border-color: #aebfb5;
 }
 
-.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):focus,
-.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea):focus-visible {
+.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), .choice-trigger, textarea):focus,
+.vs-modal-body :is(input:not([type="checkbox"], [type="radio"], [type="file"]), .choice-trigger, textarea):focus-visible {
   border-color: #197363;
   box-shadow: 0 0 0 3.5px rgba(25, 115, 99, 0.14);
   outline: none;

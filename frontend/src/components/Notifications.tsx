@@ -8,6 +8,7 @@ import { apiRequest, getStoredToken } from '../api/client';
 type Notice = { target?:string; id: number; message: string; created_at: string; seen: boolean; kind: string };
 
 const types = {
+  TRANSFER: ['Student transfer', GraduationCap],
   ACTIVATION_FAILED: ['Activation email failed', Bell],
   CASE: ['Review case update', FilePenLine],
   PROGRESSION: ['Semester advanced', GraduationCap],
@@ -179,6 +180,7 @@ export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:
   }
   function navigate(item:Notice){
     dismiss();
+    if(item.kind==='TRANSFER')return go('transfers');
     const id=item.message.match(/^Case #(\d+)/)?.[1];
     if(id)return go('cases',Number(id));
     if(role==='STUDENT')return go(item.kind==='CORRECTION'?'profile':'dashboard',undefined,item.target);

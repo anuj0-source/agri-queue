@@ -13,7 +13,10 @@ from app.core.responses import ok_response
 from app.models.audit import AuditEvent
 from app.models.student import Enrolment
 from app.models.user import User
-from app.models.workflows import Destination
+from app.models.workflows import Destination, Schedule, SubjectBacklog
+from app.core.vault import reveal
+from app.services.credits import ledger
+from app.services.progression import graduation_block, earliest_completion
 from app.services.admissions import Notice, admission_changed, study_year
 from app.services.audit_service import record_audit_event
 
@@ -138,11 +141,17 @@ def timeline(identity_id: int, actor=Depends(get_current_user), db: Session = De
         p = e.progress
         progress = None
         if p:
-            from app.core.vault import reveal
             progress = dict(mode=p.mode,backlogs=p.backlogs,note=reveal(p.note) if p.note else "",
                             serial=p.serial,graduated=p.graduated.isoformat() if p.graduated else None,
                             alumni=p.alumni,award=p.award,download=actor.role != "AICTE_ADMIN")
-        result.append(dict(id=e.id, progress=progress, course=e.course.course_name + " · " + e.course.branch,
+        subjects = [dict(id=b.id,subject=reveal(b.subject),semester=b.semester,marks=b.marks,
+                         recorded=b.recorded.isoformat(),cleared=b.cleared.isoformat() if b.cleared else None,
+                         result=b.result) for b in db.scalars(select(SubjectBacklog).where(
+                             SubjectBacklog.enrolment_id==e.id).order_by(SubjectBacklog.id))]
+        plan = db.get(Schedule,e.course_id)
+        result.append(dict(id=e.id, progress=progress, subjects=subjects,credits=ledger(db,e),
+                           graduation_block=graduation_block(db,e),
+                           earliest=earliest_completion(plan).isoformat() if plan else None, course=e.course.course_name + " · " + e.course.branch,
                            institution=e.institution.name, admitted=e.admission_date.isoformat(),
                            year=study_year(e), semester=e.current_semester, status=e.enrolment_status,
                            events=events))

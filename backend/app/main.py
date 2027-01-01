@@ -12,7 +12,7 @@ from app.core.responses import error_response, ok_response
 from app.models import *  # noqa: F401, F403 - register models
 from app.routers import analytics, auth, enrolments, institutions, intelligence, validation, wallet
 from app.seed import seed_initial_data
-from app.routers import activity, accounts, workflows
+from app.routers import activity, accounts, workflows, academic
 from app.core.vault import protect_existing
 from app.services.admissions import initialize_existing_alerts
 
@@ -131,6 +131,7 @@ def health_check():
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(accounts.router, prefix="/api/v1")
+app.include_router(academic.router, prefix="/api/v1")
 app.include_router(workflows.router, prefix="/api/v1")
 app.include_router(activity.router, prefix="/api/v1")
 app.include_router(institutions.router, prefix="/api/v1")

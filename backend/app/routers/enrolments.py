@@ -5,7 +5,7 @@ import csv
 import io
 import json
 from typing import Literal
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, or_
@@ -23,7 +23,7 @@ from app.schemas.student import EnrolmentCreate, EnrolmentStatusUpdate
 from app.services.admissions import admission_changed, notify
 from app.services.corrections import parse_correction_dob
 from app.services.audit_service import record_audit_event
-from app.services.bulk_upload_service import process_bulk_upload
+from app.services.bulk_upload_service import process_bulk_upload, _extract_rows
 from app.services.enrolment_service import (
     EnrolmentValidationError,
     create_enrolment_record,
@@ -221,12 +221,16 @@ def update_enrolment(
         "submitted_dob": enrolment.submitted_dob.isoformat(),
     }
 
-    if enrolment.enrolment_status == "REMOVED":
-        raise HTTPException(409, "Removed records are archived.")
+    if enrolment.enrolment_status in ("REMOVED","TRANSFERRED"):
+        raise HTTPException(409, "Archived records cannot be changed.")
     if (enrolment.enrolment_status == "PENDING_REVIEW" or enrolment.validation_status == "REVIEW_REQUIRED") and payload.enrolment_status != "REMOVED":
         raise HTTPException(409, "Allow or decline the additional course first.")
+    if payload.enrolment_status == "COMPLETED" and enrolment.enrolment_status != "COMPLETED":
+        raise HTTPException(409,"Complete graduation through Student history.")
     if enrolment.progress:
-        if enrolment.progress.serial and (payload.enrolment_status or "COMPLETED") != "COMPLETED":
+        if enrolment.progress.serial and ((payload.enrolment_status or "COMPLETED") != "COMPLETED" or
+                payload.current_semester not in (None,enrolment.current_semester) or
+                payload.course_id not in (None,enrolment.course_id)):
             raise HTTPException(409, "Revoke the certificate before changing graduation status.")
         if enrolment.progress.mode != "REGULAR" and (payload.enrolment_status == "COMPLETED" or
                 payload.current_semester not in (None, enrolment.current_semester)):
@@ -359,6 +363,8 @@ def download_csv_template():
 @router.post("/bulk-upload")
 async def bulk_upload_students(
     file: UploadFile = File(...),
+    mode: Literal["direct","preview","confirm"] = Form("direct"),
+    changes: str = Form("{}"),
     institution_id: int | None = Query(default=None),
     current_user: User = Depends(require_roles("INSTITUTION_ADMIN")),
     db: Session = Depends(get_db),
@@ -381,13 +387,55 @@ async def bulk_upload_students(
         )
 
     try:
+        prepared = None
+        if mode != "direct":
+            headers, original = _extract_rows(file.filename or "upload.csv", content)
+            if len(headers) != len(set(headers)) or not all(headers):
+                raise ValueError("Each column must have a unique, non-empty heading.")
+            edits = json.loads(changes)
+            if not isinstance(edits,dict):
+                raise ValueError("Invalid corrections.")
+            if edits.keys() - {str(i) for i in range(2,len(original)+2)}:
+                raise ValueError("Correction refers to an unknown row.")
+            rows, numbers = [], []
+            for number,row in enumerate(original,2):
+                patch = edits.get(str(number),{})
+                if patch is None:
+                    continue
+                if not isinstance(patch,dict) or any(k not in headers or not isinstance(v,str) for k,v in patch.items()):
+                    raise ValueError("Invalid corrected fields.")
+                rows.append({**row, **{k:v.strip() for k,v in patch.items()}})
+                numbers.append(number)
+            if not rows:
+                raise ValueError("Include at least one admission.")
+            prepared = headers,rows
         batch = process_bulk_upload(
             db,
             actor=current_user,
             institution=inst,
             filename=file.filename or "upload.csv",
-            content=content,
+            content=content, prepared=prepared,
         )
+        if prepared:
+            errors = json.loads(batch.error_report_json)
+            for issue in errors:
+                issue["row_number"] = numbers[issue["row_number"]-2]
+            if mode == "preview":
+                from app.core.security import mask_apaar_id
+                values = []
+                for number,row in zip(numbers,rows):
+                    fields = {k: v.date().isoformat() if isinstance(v, datetime)
+                              else str(v if v is not None else "") for k,v in row.items()}
+                    fields["apaar_id"] = mask_apaar_id(fields.get("apaar_id",""))
+                    values.append(dict(number=number,fields=fields))
+                result = dict(rows=values,issues=errors,headers=headers,
+                              reconciliation=json.loads(batch.reconciliation_summary_json))
+                # Discard the whole simulation, including audit entries and invitation jobs.
+                db.rollback()
+                return ok_response(result)
+            if any(e["severity"]=="ERROR" or e["code"]=="RECONCILIATION_CONFLICT" for e in errors):
+                raise ValueError("Records need correction. Refresh the preview before importing.")
+            batch.error_report_json = json.dumps(errors)
         db.commit()
     except ValueError as exc:
         db.rollback()

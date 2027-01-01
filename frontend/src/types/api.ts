@@ -269,6 +269,7 @@ export interface StudentWalletData {
     academic_year: string;
     admission_year: number;
     current_semester: number;
+    study_year: number;
     admission_date: string;
     enrolment_status: string;
     institution_student_id: string;

@@ -1,8 +1,9 @@
+import {Dropdown} from './Dropdown';
 import { useToastBridge } from './toastStore';
 import { FormModal, FormSection } from './FormModal';
 import { usePersistedDraft, useSessionState } from './usePersistedDraft';
 import { Records, ConsentSettings } from './Workflows';
-import { Campus } from './Campus';
+import { CampusScene } from './CampusScene';
 import { Timeline } from './Timeline';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
@@ -116,7 +117,7 @@ export function StudentWalletView({
       `Masked APAAR: ${wallet.identity.masked_apaar}`,
       enr ? `Institution: ${enr.institution_name} (${enr.aicte_code})` : '',
       enr ? `Course: ${enr.course_name} - ${enr.branch} (${enr.academic_year})` : '',
-      enr ? `Student ID: ${enr.institution_student_id} · Semester ${enr.current_semester}` : '',
+      enr ? `Student ID: ${enr.institution_student_id} · Year ${enr.study_year} · Semester ${enr.current_semester}` : '',
       enr ? `Enrolment Status: ${enr.enrolment_status}` : '',
     ].filter(Boolean);
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
@@ -155,14 +156,14 @@ export function StudentWalletView({
 
 
         {wallet && wallet.enrolments.length>1 && <label className="workflow block">Selected enrolment
-          <select value={primaryEnr?.id} onChange={e=>{setSelected(+e.target.value);if(corrDraft.corrField==='branch')setCorrDraft({...corrDraft,corrValue:''});}}>
+          <Dropdown value={primaryEnr?.id} onChange={e=>{setSelected(+e.target.value);if(corrDraft.corrField==='branch')setCorrDraft({...corrDraft,corrValue:''});}}>
             {wallet.enrolments.map(e=><option key={e.id} value={e.id}>{e.institution_name} · {e.branch} · {e.academic_year} · {e.enrolment_status}</option>)}
-          </select></label>}
+          </Dropdown></label>}
         {activeNav === 'dashboard' && wallet && (
           <div className="grid lg:grid-cols-12 gap-6">
             <div className="lg:col-span-8 space-y-6">
               <section className="student-banner">
-                <Campus />
+                <CampusScene />
                 <div>
                   <small>APAAR ID · {wallet.identity.masked_apaar}</small>
                   <h2>{wallet.identity.full_name}</h2>
@@ -267,7 +268,7 @@ export function StudentWalletView({
                 <InfoRow label="Seat Category" value={primaryEnr.seat_category} />
                 <InfoRow label="Supernumerary Seat" value={primaryEnr.is_supernumerary ? 'Yes' : 'No'} />
                 <InfoRow label="NRI / OCI / Foreign" value={`${primaryEnr.is_nri ? 'NRI' : 'Non-NRI'} / ${primaryEnr.is_oci ? 'OCI' : 'Non-OCI'} / ${primaryEnr.is_foreign_national?'FN':'Non-FN'}`} />
-                <InfoRow label="Current Semester" value={`Semester ${primaryEnr.current_semester}`} />
+                <InfoRow label="Study year and semester" value={`Year ${primaryEnr.study_year} · Semester ${primaryEnr.current_semester}`} />
               </div>
             )}
 
@@ -280,7 +281,7 @@ export function StudentWalletView({
                       Submit official updates to your name, date of birth, or branch for institutional verification.
                     </p>
                   </div>
-                  {primaryEnr && primaryEnr.enrolment_status !== 'REMOVED' && (
+                  {primaryEnr && !['REMOVED','TRANSFERRED'].includes(primaryEnr.enrolment_status) && (
                     <ActionButton
                       variant="primary"
                       size="sm"
@@ -322,7 +323,7 @@ export function StudentWalletView({
       </div>
 
       <FormModal
-        open={showCorrectionModal && Boolean(primaryEnr) && primaryEnr?.enrolment_status !== 'REMOVED'}
+        open={showCorrectionModal && Boolean(primaryEnr) && !['REMOVED','TRANSFERRED'].includes(primaryEnr?.enrolment_status??'')}
         onClose={() => {
           clearCorrDraft(CORR_DEFAULTS);
           setShowCorrectionModal(false);
@@ -342,7 +343,7 @@ export function StudentWalletView({
         <FormSection columns={2}>
           <div>
             <label htmlFor="corr-field">Field to Correct *</label>
-            <select
+            <Dropdown
               id="corr-field"
               value={corrDraft.corrField}
               onChange={(e) => setCorrDraft({ ...corrDraft, corrField: e.target.value, corrValue: '' })}
@@ -350,14 +351,14 @@ export function StudentWalletView({
               <option value="full_name">Full Name</option>
               <option value="dob">Date of Birth</option>
               <option value="branch">Branch / Specialization</option>
-            </select>
+            </Dropdown>
           </div>
           <div>
             <label htmlFor="correction-value">
               {corrDraft.corrField === 'dob' ? 'Correct Date of Birth *' : 'Requested Value *'}
             </label>
             {corrDraft.corrField === 'branch' ? (
-              <select
+              <Dropdown
                 id="correction-value"
                 required
                 value={corrDraft.corrValue}
@@ -371,7 +372,7 @@ export function StudentWalletView({
                     {b}
                   </option>
                 ))}
-              </select>
+              </Dropdown>
             ) : (
               <input
                 id="correction-value"

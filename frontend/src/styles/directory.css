@@ -23,7 +23,7 @@
 }
 @media(max-width:700px) {
   .directory-tools .search-box,.content .search-box input[type=search] {width:100%}
-  .directory-tools select {flex:1}
+  .directory-tools .choice-trigger {flex:1}
   .directory-tools .action {padding:0 10px;font-size:13px}
   .record {grid-template-columns:minmax(0,1fr) auto;padding:17px;gap:12px}
   .record-status {grid-area:1/2;max-width:125px;text-align:right}
