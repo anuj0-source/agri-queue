@@ -8,7 +8,6 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 from app.core.rate_limit import check_rate_limit, reset_rate_limits
-from app.integrations.apaar_provider import OfficialAPAARProvider, get_apaar_provider
 from app.models.audit import AuditEvent
 
 from app.services.apaar_validation import validate_apaar_format
@@ -57,7 +56,6 @@ def test_rbac_and_institution_isolation(client):
     assert overview.status_code == 200
     kpis = overview.json()["data"]["kpis"]
     assert kpis["total_institutions"] == 3
-    assert kpis["officially_verified_apaar"] == 0  # Mock mode never claims official verification
     assert kpis["open_duplicate_flags"] >= 1
 
 
@@ -179,7 +177,6 @@ def test_bulk_upload_partial_success_csv_and_xlsx(client):
     assert summary["successfully_processed"] == 2
     assert summary["invalid_records"] == 2  # BADAPAAR123 + Mechanical Engineering missing course
     assert summary["duplicate_records"] == 1  # Duplicate 200000000001 in same upload
-    assert summary["pending_apaar_verification"] == 2
 
     # Download CSV error report
     batch_id = data["batch_id"]
@@ -263,44 +260,6 @@ def test_student_wallet_and_quality_score(client):
     wallet_resp = client.get("/api/v1/student/wallet", headers=student_headers)
     assert wallet_resp.status_code == 200
     assert wallet_resp.json()["data"]["identity"]["masked_apaar"] == "XXXXXXXX0001"
-
-
-def test_phase2_apaar_history_batch_retry_and_sandbox_mismatch(client):
-    piet_headers = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
-    # Batch retry pending verifications for PIET
-    retry_resp = client.post("/api/v1/validation/apaar/verify-pending", headers=piet_headers)
-    assert retry_resp.status_code == 200
-    retry_data = retry_resp.json()["data"]
-    assert retry_data["attempted"] >= 5
-    assert retry_data["still_pending"] >= 5
-
-    # Check verification history for Aarav Sharma (student_identity_id = 1)
-    hist_resp = client.get("/api/v1/validation/apaar/history/1", headers=piet_headers)
-    assert hist_resp.status_code == 200
-    hist = hist_resp.json()["data"]
-    assert hist["current_status"] == "PENDING_VERIFICATION"
-    assert len(hist["attempts"]) >= 2
-    assert all(a["is_mock"] is True for a in hist["attempts"])
-
-    # Submitting sandbox ID 100000000004 with mismatched name triggers MISMATCH_FLAGGED
-    jsmt_headers = auth_headers(client, "admin@jsmt.edu.in", "Inst@2026")
-    jsmt_courses = client.get("/api/v1/institutions/2/courses", headers=jsmt_headers).json()["data"]
-    res = client.post(
-        "/api/v1/enrolments",
-        headers=jsmt_headers,
-        json={
-            "apaar_id": "100000000004",
-            "full_name": "Wrong Name For Sandbox",
-            "dob": "2006-01-30",
-            "course_id": jsmt_courses[0]["id"],
-            "institution_student_id": "JSMT-MISMATCH-01",
-            "academic_year": "2026-27",
-            "admission_year": 2026,
-            "admission_date": "2026-08-22",
-        },
-    )
-    assert res.status_code == 201
-    assert res.json()["data"]["enrolment"]["apaar_verification_status"] == "MISMATCH_FLAGGED"
 
 
 def test_dob_correction_dates(client, db_session):
@@ -616,87 +575,3 @@ def test_end_to_end_workflow(client):
     # 16. AICTE exports multi-sheet analytical report
     rep = client.get("/api/v1/analytics/reports/export?report_type=executive_bundle&format=xlsx", headers=aicte_headers)
     assert rep.status_code == 200
-
-
-def test_official_apaar_gateway_client_and_provider_status(client, monkeypatch):
-    aicte_headers = auth_headers(client, "admin@aicte-india.org", "Aicte@2026")
-    piet_headers = auth_headers(client, "registrar@piet.edu.in", "Inst@2026")
-
-    # Provider status endpoint reports sanitized mock state without exposing secrets
-    status_resp = client.get("/api/v1/validation/apaar/provider-status", headers=aicte_headers)
-    assert status_resp.status_code == 200
-    status_data = status_resp.json()["data"]
-    assert status_data["provider_mode"] == "mock"
-    assert status_data["is_mock"] is True
-    assert status_data["official_gateway_configured"] is False
-    assert "api_key" not in status_data
-
-    # 1. Unconfigured official provider safely stays PENDING_VERIFICATION
-    unconfigured = get_apaar_provider(mode="official", base_url="", api_key="")
-    res_unconf = unconfigured.verify_identity("100000000001", "Aarav Sharma", date(2005, 4, 15))
-    assert res_unconf.recommended_status == "PENDING_VERIFICATION"
-    assert res_unconf.verification_source == "OFFICIAL_GATEWAY_NOT_CONFIGURED"
-
-    # 2. Retry on transient 503 then succeed with 200 OK & Level 4 consistency match
-    attempts = {"count": 0}
-
-    def retry_then_verify_handler(request: httpx.Request) -> httpx.Response:
-        attempts["count"] += 1
-        assert request.headers.get("X-API-Key") == "secret-gateway-key"
-        assert request.headers.get("X-Client-Id") == "aicte-client-1"
-        if attempts["count"] == 1:
-            return httpx.Response(503, json={"message": "Upstream busy"})
-        return httpx.Response(
-            200,
-            json={
-                "data": {
-                    "verified": True,
-                    "full_name": "Aarav Sharma",
-                    "dob": "2005-04-15",
-                    "message": "Confirmed by authorized gateway",
-                }
-            },
-        )
-
-    ok_provider = OfficialAPAARProvider(
-        base_url="https://gateway.example.gov.in/apaar",
-        api_key="secret-gateway-key",
-        verify_path="/verify",
-        client_id="aicte-client-1",
-        max_retries=2,
-        transport=httpx.MockTransport(retry_then_verify_handler),
-    )
-    res_ok = ok_provider.verify_identity("100000000001", "Aarav Sharma", date(2005, 4, 15))
-    assert attempts["count"] == 2
-    assert res_ok.is_mock is False
-    assert res_ok.outcome == "OFFICIAL_VERIFIED"
-    assert res_ok.recommended_status == "VERIFIED_OFFICIAL"
-
-    # 3. Level 4 mismatch on verified record flags MISMATCH_FLAGGED
-    res_mismatch = ok_provider.verify_identity("100000000001", "Different Name", date(2005, 4, 15))
-    assert res_mismatch.outcome == "OFFICIAL_MISMATCH"
-    assert res_mismatch.recommended_status == "MISMATCH_FLAGGED"
-
-    # 4. 401 unauthorized keeps PENDING_VERIFICATION and hides secret key
-    auth_err_provider = OfficialAPAARProvider(
-        base_url="https://gateway.example.gov.in/apaar",
-        api_key="super-secret-token",
-        transport=httpx.MockTransport(lambda req: httpx.Response(401, json={"error": "Invalid key"})),
-    )
-    res_auth = auth_err_provider.verify_identity("100000000001", "Aarav Sharma", date(2005, 4, 15))
-    assert res_auth.outcome == "AUTH_ERROR"
-    assert res_auth.recommended_status == "PENDING_VERIFICATION"
-    assert "super-secret-token" not in res_auth.message
-
-    # 5. End-to-end API verification with injected OfficialAPAARProvider updates DB & timestamps
-    monkeypatch.setattr(
-        "app.services.apaar_validation.get_apaar_provider",
-        lambda **kwargs: ok_provider,
-    )
-    verify_ep = client.post("/api/v1/validation/apaar/verify/1", headers=piet_headers)
-    assert verify_ep.status_code == 200
-    ep_data = verify_ep.json()["data"]
-    assert ep_data["apaar_verification_status"] == "VERIFIED_OFFICIAL"
-    assert ep_data["is_mock"] is False
-    assert ep_data["verified_at"] is not None
-

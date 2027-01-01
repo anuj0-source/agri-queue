@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, Send, TriangleAlert, X } from 'lucide-react';
 import { ActionButton } from './ActionButton';
@@ -12,6 +12,7 @@ type Confirmation = {
 };
 
 export function useConfirmation() {
+  const id=useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
   const [options, setOptions] = useState<Confirmation>();
@@ -31,7 +32,7 @@ export function useConfirmation() {
   const Icon = options?.tone === 'danger' ? TriangleAlert : options?.tone === 'approve' ? Check : Send;
   const confirmation = createPortal(
     <dialog ref={dialog} className="confirm-dialog" data-tone={options?.tone}
-      aria-labelledby="confirm-title" aria-describedby="confirm-description"
+      aria-labelledby={id+"-title"} aria-describedby={id+"-description"}
       onClick={event => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
@@ -44,8 +45,8 @@ export function useConfirmation() {
           <span><Icon size={21} /></span>
           <button type="submit" value="cancel" aria-label="Close dialog"><X size={19}/></button>
         </header>
-        <h2 id="confirm-title">{options?.title}</h2>
-        <p id="confirm-description">{options?.description}</p>
+        <h2 id={id+"-title"}>{options?.title}</h2>
+        <p id={id+"-description"}>{options?.description}</p>
         <footer>
           <ActionButton type="submit" className="confirm-cancel" variant="outline" value="cancel">Cancel</ActionButton>
           <ActionButton type="submit" value="accept">{options?.action}</ActionButton>

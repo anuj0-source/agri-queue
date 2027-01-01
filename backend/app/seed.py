@@ -3,12 +3,10 @@
 from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
-from app.core.security import hash_password
+from app.core.security import hash_password, hash_apaar_id
 from app.models.institution import Course, Institution
 from app.models.student import StudentIdentity
 from app.models.user import User
-from app.models.sandbox import SandboxIdentity
-from app.integrations.apaar_provider import SANDBOX_FIXTURES
 
 from app.services.audit_service import record_audit_event
 from app.services.enrolment_service import create_enrolment_record
@@ -16,10 +14,6 @@ from app.services.enrolment_service import create_enrolment_record
 
 def seed_initial_data(db: Session) -> None:
     """Populate realistic AICTE, institution, course, and student demo records if DB is empty."""
-    if not db.scalar(select(func.count(SandboxIdentity.apaar_id))):
-        db.add_all(SandboxIdentity(apaar_id=k, name=n, dob=d)
-                   for k, (n, d) in SANDBOX_FIXTURES.items())
-        db.commit()
     existing_users = db.execute(select(func.count(User.id))).scalar_one()
     if existing_users > 0:
         return
@@ -224,18 +218,14 @@ def seed_initial_data(db: Session) -> None:
 
     # Seed a Student demo account linked to Aarav Sharma (100000000001)
     aarav_identity = db.execute(
-        select(StudentIdentity).where(StudentIdentity.apaar_id == "100000000001")
+        select(StudentIdentity).where(StudentIdentity.apaar_hash == hash_apaar_id("100000000001"))
     ).scalar_one_or_none()
     if aarav_identity:
-        db.add(
-            User(
-                email="aarav.sharma@student.vidyasetu.in",
-                full_name="Aarav Sharma",
-                password_hash=hash_password("Student@2026"),
-                role="STUDENT",
-                student_identity_id=aarav_identity.id,
-            )
-        )
+        demo = db.scalar(select(User).where(User.student_identity_id == aarav_identity.id))
+        demo.email = "aarav.sharma@student.vidyasetu.in"
+        demo.password_hash = hash_password("Student@2026")
+        demo.is_active = True
+        db.flush()
     # Seed 2024-25 and 2025-26 historical cohorts for reporting
     piet_cse_24 = Course(
         institution_id=inst_piet.id,

@@ -1,11 +1,16 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import './Notifications.css';
-import { Bell, BellOff, Building2, CheckCheck, ChevronDown, FilePenLine, GraduationCap, TriangleAlert, UserMinus, Users, X } from 'lucide-react';
+import { DeskPrint } from './PageHeading';
+import { useConfirmation } from './useConfirmation';
+import { Bell, Trash2, Building2, CheckCheck, ChevronDown, FilePenLine, GraduationCap, TriangleAlert, UserMinus, Users, X } from 'lucide-react';
 import { apiRequest, getStoredToken } from '../api/client';
 
-type Notice = { id: number; message: string; created_at: string; seen: boolean; kind: string };
+type Notice = { target?:string; id: number; message: string; created_at: string; seen: boolean; kind: string };
 
 const types = {
+  ACTIVATION_FAILED: ['Activation email failed', Bell],
+  CASE: ['Review case update', FilePenLine],
+  PROGRESSION: ['Semester advanced', GraduationCap],
   CLARIFICATION: ['AICTE requests clarification', FilePenLine],
   FLAG_DECISION: ['AICTE investigation update', Users],
   REFERRAL: ['Review requested', Users],
@@ -32,7 +37,7 @@ function timestamp(raw: string) {
   </time>;
 }
 
-function NoticeItem({ group }: {group: Notice[]}) {
+function NoticeItem({ group,open }: {group: Notice[];open:(item:Notice)=>void}) {
   const [item, ...earlier] = group;
   const [title, Icon] = types[item.kind as keyof typeof types] ?? ['Update', Bell];
   const unread = group.some(n => !n.seen);
@@ -52,6 +57,7 @@ function NoticeItem({ group }: {group: Notice[]}) {
         <p>{intake[2]} <span className="notice-year">({intake[3]})</span></p>
         <div className="notice-stats"><b>{intake[5]} enrolled</b><span>{intake[6]} regular + {intake[7]} additional {intake[7] === '1' ? 'seat' : 'seats'}</span></div>
       </> : <p>{item.message}</p>}
+      <button className="notice-link" onClick={()=>open(item)}>Open {item.message.startsWith('Case #')?'case':'details'} →</button>
       <div className="notice-meta">
         {timestamp(item.created_at)}
         {earlier.length > 0 && <details>
@@ -63,13 +69,20 @@ function NoticeItem({ group }: {group: Notice[]}) {
   </li>;
 }
 
-export function Notifications({ refresh, logout }: { refresh: () => void; logout: () => void }) {
+export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:string,focus?:number,target?:string)=>void;refresh: () => void; logout: () => void }) {
+  const [more,setMore]=useState(false);
+  const [unread,setUnread]=useState(0);
+  const [paging,setPaging]=useState(false);
   const [rows, setRows] = useState<Notice[]>([]);
   const [open, setOpen] = useState(false);
   const [live, setLive] = useState(false);
   const [error, setError] = useState('');
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [saving, setSaving] = useState(false);
+  const { ask, confirmation } = useConfirmation();
+  const [clearing, setClearing] = useState(false);
+  const revision = useRef(0);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -79,7 +92,7 @@ export function Notifications({ refresh, logout }: { refresh: () => void; logout
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || clearing) return;
     function outside(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
@@ -92,7 +105,7 @@ export function Notifications({ refresh, logout }: { refresh: () => void; logout
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('keydown', escape);
     };
-  }, [open]);
+  }, [open, clearing]);
 
   const update = useEffectEvent(refresh);
   const signOut = useEffectEvent(logout);
@@ -120,10 +133,19 @@ export function Notifications({ refresh, logout }: { refresh: () => void; logout
             if (!frame.startsWith('data: ')) continue;
             const next = frame.slice(6);
             if (next === 'signed-out') return signOut();
+            const started = revision.current;
             const inbox = await apiRequest<Notice[]>('/notifications', { signal });
             if (signal.aborted) return;
             setLive(true);
-            setRows(inbox.data);
+            if (started === revision.current) {
+              const hasMore = Boolean(inbox.meta.has_more);
+              const oldest = inbox.data.at(-1)?.id ?? 0;
+              setRows(current => hasMore
+                ? [...inbox.data, ...current.filter(row => row.id < oldest)]
+                : inbox.data);
+              setUnread(Number(inbox.meta.unread));
+              setMore(hasMore);
+            }
             if (cursor && next !== cursor) {
               update();
               window.dispatchEvent(new Event('academic-update'));
@@ -142,12 +164,63 @@ export function Notifications({ refresh, logout }: { refresh: () => void; logout
     void listen();
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, []);
-  const unread = rows.filter(row => !row.seen).length;
+  async function older(){
+    if(!rows.length||paging)return;
+    const started = revision.current;
+    setPaging(true);
+    try{
+      const page=await apiRequest<Notice[]>('/notifications?before='+rows.at(-1)!.id);
+      if (started !== revision.current) return;
+      setRows(prev=>[...prev,...page.data]);
+      setMore(Boolean(page.meta.has_more));
+      setError('');
+    }catch{setError('Could not load older messages.');}
+    finally{setPaging(false);}
+  }
+  function navigate(item:Notice){
+    dismiss();
+    const id=item.message.match(/^Case #(\d+)/)?.[1];
+    if(id)return go('cases',Number(id));
+    if(role==='STUDENT')return go(item.kind==='CORRECTION'?'profile':'dashboard',undefined,item.target);
+    if(item.target){
+      if(role==='AICTE_ADMIN')return go(item.target.startsWith('record:')?'students':'anomalies',undefined,item.target);
+      return go('warnings',undefined,item.target);
+    }
+    if(role==='AICTE_ADMIN')return go(['STUDENT_REMOVED','STUDENT_UPDATE'].includes(item.kind)?'students':
+      item.kind.startsWith('INSTITUTION')?'institutions':'anomalies');
+    go(['PROGRESSION','STUDENT_UPDATE','ACTIVATION_FAILED'].includes(item.kind)?'students':'warnings');
+  }
+  async function clearAll() {
+    const through = rows[0].id;
+    setClearing(true);
+    try {
+      const accepted = await ask({
+        title: 'Clear all notifications?',
+        description: 'This removes read and unread notifications from your inbox, including older ones. Your records and review cases stay unchanged.',
+        action: 'Clear all',
+        tone: 'danger',
+      });
+      if (!accepted) return;
+      const inbox = await apiRequest<Notice[]>('/notifications/clear/' + through, { method: 'POST' });
+      revision.current++;
+      setRows(inbox.data);
+      setUnread(Number(inbox.meta.unread));
+      setMore(Boolean(inbox.meta.has_more));
+      setOnlyUnread(false);
+      setError('');
+      closeButton.current?.focus();
+    } catch {
+      setError('Could not clear notifications. Try again.');
+    } finally {
+      setClearing(false);
+    }
+  }
   async function markRead() {
     setSaving(true);
     const through = rows[0].id;
     try {
       await apiRequest('/notifications/read/' + through, { method: 'POST' });
+      setUnread(0);
       setRows(current => current.map(n => n.id <= through ? { ...n, seen: true } : n));
       setError('');
     } catch { setError('Could not mark messages as read. Try again.'); }
@@ -162,6 +235,7 @@ export function Notifications({ refresh, logout }: { refresh: () => void; logout
     else groups.set(key, [row]);
   }
   return <div className="notice-root" ref={root}>
+    {confirmation}
     <button ref={trigger} aria-label="Notifications" aria-expanded={open} className="notice-trigger"
       onClick={() => { setOnlyUnread(false); setOpen(!open); }}>
       <Bell size={18} />
@@ -171,22 +245,31 @@ export function Notifications({ refresh, logout }: { refresh: () => void; logout
       <header>
         <h2>Notifications</h2>
         <span className="notice-connection" data-live={live}>{live ? 'Live' : 'Connecting…'}</span>
-        <button aria-label="Close notifications" onClick={dismiss}><X size={18}/></button>
+        <button ref={closeButton} aria-label="Close notifications" onClick={dismiss}><X size={18}/></button>
       </header>
       <div className="notice-tools">
         <button aria-pressed={!onlyUnread} onClick={()=>setOnlyUnread(false)}>All</button>
         <button aria-pressed={onlyUnread} onClick={()=>setOnlyUnread(true)}>Unread <span>{unread}</span></button>
-        {unread > 0 && <button className="notice-read" disabled={saving} onClick={markRead}>
-          <CheckCheck size={15}/>{saving ? 'Saving…' : 'Mark all as read'}
+        {unread > 0 && <button className="notice-read" disabled={saving || clearing || paging} onClick={markRead}>
+          <CheckCheck size={15}/>{saving ? 'Saving…' : 'Mark all read'}
         </button>}
       </div>
       {error && <p role="alert">{error}</p>}
       {groups.size ? <ul key={String(onlyUnread)}>
-        {Array.from(groups.values(), group => <NoticeItem key={group[0].id} group={group}/>)}
+        {Array.from(groups.values(), group => <NoticeItem key={group[0].id} group={group} open={navigate}/>)}
       </ul> : <div className="notice-empty">
-        <BellOff size={22} />
-        {onlyUnread ? 'No unread notifications' : live ? 'No notifications yet' : 'Connecting to notifications…'}
+        <DeskPrint subject="mail" />
+        <strong role="status">{onlyUnread ? unread ? 'Older unread notifications' : 'No unread notifications' : live ? 'Your inbox is clear' : 'Connecting…'}</strong>
+        {onlyUnread && unread ? 'Load earlier notifications to see unread items.' : 'New updates will appear here.'}
       </div>}
+      {rows.length > 0 && <footer>
+        {more && <button className="notice-more" disabled={paging || clearing || saving} onClick={older}>
+          <ChevronDown size={15}/>{paging ? 'Loading…' : 'Load earlier'}
+        </button>}
+        <button className="notice-clear" disabled={saving || clearing || paging} onClick={clearAll}>
+          <Trash2 size={15}/>{clearing ? 'Clearing…' : 'Clear all'}
+        </button>
+      </footer>}
     </section>}
   </div>;
 }

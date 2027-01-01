@@ -79,8 +79,6 @@ export interface EnrolmentRecord {
   canonical_name: string;
   dob: string;
   gender: string | null;
-  apaar_verification_status: string;
-  verification_source: string;
   institution_id: number;
   institution_name: string;
   aicte_code: string;
@@ -109,11 +107,11 @@ export interface BulkUploadResult {
   batch_id: number;
   filename: string;
   summary: {
+    activation_emails?: { queued: number; awaiting_setup: number; manual: number; existing: number };
     total_uploaded: number;
     successfully_processed: number;
     invalid_records: number;
     duplicate_records: number;
-    pending_apaar_verification: number;
     intake_warnings: number;
   };
   reconciliation?: {
@@ -143,7 +141,6 @@ export interface BulkBatchItem {
   processed_count: number;
   invalid_count: number;
   duplicate_count: number;
-  pending_verification_count: number;
   intake_warning_count: number;
   reconciliation?: BulkUploadResult['reconciliation'];
   created_at: string;
@@ -188,9 +185,6 @@ export interface NationalOverview {
     total_student_records: number;
     active_enrolments: number;
     unique_apaar_identities: number;
-    officially_verified_apaar: number;
-    pending_apaar_verifications: number;
-    mismatch_flagged_apaar: number;
     open_duplicate_flags: number;
     courses_with_excess_enrolment: number;
   };
@@ -201,7 +195,6 @@ export interface NationalOverview {
     active_enrolments: number;
   }>;
   intake_compliance: IntakeSummary[];
-  verification_mode_notice: string;
 }
 
 export interface AuditEventItem {
@@ -263,10 +256,9 @@ export interface StudentWalletData {
     dob: string;
     gender: string | null;
     contact_info: string;
-    apaar_verification_status: string;
-    verification_source: string;
   };
   enrolments: Array<{
+    institution_id:number; branches:string[];
     id: number;
     institution_name: string;
     aicte_code: string;
@@ -287,15 +279,8 @@ export interface StudentWalletData {
     is_oci: boolean;
     is_foreign_national: boolean;
   }>;
-  verification_logs: Array<{
-    id: number;
-    provider_name: string;
-    is_mock: boolean;
-    outcome: string;
-    details: { message?: string; recommended_status?: string; is_mock?: boolean };
-    attempted_at: string;
-  }>;
   correction_requests: Array<{
+    enrolment_id:number;
     id: number;
     requested_field: string;
     requested_value: string;
@@ -321,19 +306,3 @@ export interface CorrectionItem {
   reviewer_notes: string | null;
   created_at: string;
 }
-
-export interface VerificationHistoryData {
-  student_identity_id: number;
-  masked_apaar: string;
-  current_status: string;
-  verification_source: string;
-  attempts: Array<{
-    id: number;
-    provider_name: string;
-    is_mock: boolean;
-    outcome: string;
-    details: { message?: string; recommended_status?: string; is_mock?: boolean };
-    attempted_at: string;
-  }>;
-}
-

@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, EmailStr
 
 
 class EnrolmentCreate(BaseModel):
@@ -10,6 +10,7 @@ class EnrolmentCreate(BaseModel):
     full_name: str = Field(min_length=2, max_length=200)
     dob: date
     gender: str | None = Field(default=None, max_length=24)
+    email: EmailStr | None = None
     contact_info: str | None = Field(default=None, max_length=100)
     course_id: int
     institution_student_id: str = Field(min_length=1, max_length=64)
@@ -27,6 +28,11 @@ class EnrolmentCreate(BaseModel):
 
 
 class EnrolmentStatusUpdate(BaseModel):
+    course_id: int | None = None
+    institution_student_id: str | None = Field(default=None, min_length=1, max_length=64)
+    admission_category: str | None = Field(default=None, min_length=1, max_length=32)
+    seat_category: Literal["REGULAR","SUPERNUMERARY","NRI","OCI","FN"] | None = None
+    gender: str | None = Field(default=None, max_length=24)
     enrolment_status: Literal["ACTIVE", "WITHDRAWN", "COMPLETED", "SUSPENDED", "REMOVED"] | None = None
     current_semester: int | None = Field(default=None, ge=1, le=12)
     full_name: str | None = Field(default=None, min_length=2, max_length=200)

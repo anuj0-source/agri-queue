@@ -13,6 +13,7 @@ from app.core.responses import ok_response
 from app.models.audit import AuditEvent
 from app.models.student import Enrolment
 from app.models.user import User
+from app.models.workflows import Destination
 from app.services.admissions import Notice, admission_changed, study_year
 from app.services.audit_service import record_audit_event
 
@@ -20,11 +21,28 @@ router = APIRouter(tags=["Admissions"])
 
 
 @router.get("/notifications")
-def inbox(user=Depends(get_current_user), db: Session = Depends(get_db)):
-    rows = db.scalars(select(Notice).where(Notice.user_id == user.id, Notice.kind != "SYNC")
-                      .order_by(Notice.id.desc()).limit(50))
-    return ok_response([dict(id=n.id, kind=n.kind, message=n.message, seen=n.seen,
-                             created_at=n.created_at.isoformat()) for n in rows])
+def inbox(before: int | None = None, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    visible = (Notice.user_id == user.id, Notice.kind.not_in(("SYNC", "CLEARED")))
+    query = select(Notice, Destination.target).outerjoin(Destination).where(*visible)
+    if before is not None:
+        query = query.where(Notice.id < before)
+    rows = db.execute(query.order_by(Notice.id.desc()).limit(51)).all()
+    unread = db.scalar(select(func.count()).select_from(Notice).where(*visible, Notice.seen.is_(False)))
+    return ok_response([dict(id=n.id, target=target, kind=n.kind, message=n.message, seen=n.seen,
+                             created_at=n.created_at.isoformat()) for n, target in rows[:50]],
+                       {"unread": unread, "has_more": len(rows) > 50})
+
+
+@router.post("/notifications/clear/{through}")
+def clear_inbox(through: int, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    # Keep notification IDs stable for stream cursors and linked destinations.
+    result = db.execute(update(Notice).where(
+        Notice.user_id == user.id, Notice.id <= through, Notice.kind.not_in(("SYNC", "CLEARED"))
+    ).values(kind="CLEARED", message="", seen=True))
+    if result.rowcount:
+        db.add(Notice(user_id=user.id, kind="SYNC", message="", seen=True))
+    db.commit()
+    return inbox(user=user, db=db)
 
 
 @router.post("/notifications/read/{through}")
@@ -37,11 +55,17 @@ def mark_read(through: int, user=Depends(get_current_user), db: Session = Depend
 
 @router.get("/notifications/stream")
 async def stream(request: Request, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    from app.models.workflows import Access
+    initial = db.get(Access, user.id)
+    version = initial.version if initial else 0
     uid, engine = user.id, db.get_bind()
     db.close()  # Never reserve a pool connection while waiting for a change.
 
     def cursor():
         with Session(engine) as session:
+            state = session.get(Access, uid)
+            if state and state.version != version:
+                return None
             account = session.get(User, uid)
             if not account or not account.is_active or (account.role == "INSTITUTION_ADMIN" and
                     account.institution.approval_status != "APPROVED"):
@@ -110,8 +134,15 @@ def timeline(identity_id: int, actor=Depends(get_current_user), db: Session = De
         for event in history:
             values = json.loads(event.new_value_json or "{}")
             events.append(dict(action=event.action, date=event.created_at.date().isoformat(),
-                               status=values.get("enrolment_status"), semester=values.get("current_semester")))
-        result.append(dict(id=e.id, course=e.course.course_name + " · " + e.course.branch,
+                               status=values.get("alumni") or values.get("enrolment_status"), semester=values.get("current_semester")))
+        p = e.progress
+        progress = None
+        if p:
+            from app.core.vault import reveal
+            progress = dict(mode=p.mode,backlogs=p.backlogs,note=reveal(p.note) if p.note else "",
+                            serial=p.serial,graduated=p.graduated.isoformat() if p.graduated else None,
+                            alumni=p.alumni,award=p.award,download=actor.role != "AICTE_ADMIN")
+        result.append(dict(id=e.id, progress=progress, course=e.course.course_name + " · " + e.course.branch,
                            institution=e.institution.name, admitted=e.admission_date.isoformat(),
                            year=study_year(e), semester=e.current_semester, status=e.enrolment_status,
                            events=events))

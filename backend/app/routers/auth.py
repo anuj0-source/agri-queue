@@ -49,7 +49,13 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
             detail="Account is deactivated. Contact AICTE administrator.",
         )
     ensure_access(user)
+    from app.routers.accounts import verify_factor, account
+    access = account(db, user)
+    verify_factor(db, access, payload.otp)
+    version = access.version
+    db.commit()
     token = create_access_token(
+        version=version,
         subject=str(user.id),
         role=user.role,
         institution_id=user.institution_id,

@@ -1,10 +1,11 @@
 .access {min-height:100svh;display:grid;grid-template-columns: 51% 49%;background:white}
-.cover {position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(#e6efe7,#f8efd7);padding:clamp(38px,5vw,95px) 11%;display:flex;flex-direction:column;justify-content:flex-start}
-.cover-title {margin-top:clamp(64px,10vh,150px)}
+.cover {position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(#faf4e6,#f1eedc 54%,#dde9df);padding:clamp(38px,5vw,95px) 11%;display:flex;flex-direction:column;justify-content:flex-start}
+.cover-title {margin-top:clamp(40px,7vh,100px)}
 .eyebrow {font-size:12px;letter-spacing:.145em;font-weight:700;color:#326357;text-transform:uppercase}
-.cover h1 {font:500 clamp(42px,4.85vw,98px)/1.045 var(--font-serif);letter-spacing:-.054em;margin-top:20px;color:#113f34}
+.cover h1 {font:500 clamp(40px,min(4.6vw,7.4vh),86px)/1.045 var(--font-serif);letter-spacing:-.054em;margin-top:20px;color:#113f34}
 .campus {width:100%;position:absolute;bottom:-1px;left:0;z-index:-1;max-height:none}
 .sign-in {display:flex;justify-content:center;align-items:center;padding:75px 8%;position:relative}
+.sign-in form>button:last-child {display:block;margin:18px auto 0}
 .sign-in form {max-width:405px;width:100%;font-size:14px}
 .sign-in h2 {font-size:36px;font-weight:650;letter-spacing:-1.5px;line-height:1.22}
 .sign-in h2+p {font-size:15px;color:var(--muted);margin-top:8px}
@@ -53,4 +54,26 @@
 @media(min-width:851px) and (max-width:1080px) {
  .roles button {gap:4px;padding:10px 3px}
  .sign-in {padding-inline:6%}
+}
+
+.cover h1 em {color:#507565; font-weight:450}
+.cover .eyebrow {display:flex;align-items:center;gap:10px;letter-spacing:.095em}
+.cover .eyebrow::before {content:'';width:28px;height:2px;background:#bd7938}
+.sign-in h2 {font:500 clamp(32px,3.4vw,46px)/1.14 var(--font-serif);letter-spacing:-.045em;color:#163f34}
+.sign-in .roles {padding:0;gap:0;background:transparent;border-bottom:1px solid #dce2dc;border-radius:0;margin:24px 0 28px}
+.sign-in .roles button {border:0;border-radius:0;padding:13px 3px;font-size:14px}
+.sign-in .roles button[aria-pressed=true] {box-shadow:inset 0 -2px var(--pine);background:transparent;font-weight:650}
+.sign-in label input {margin-block:8px 16px}
+.sign-in p+label {margin-top:22px}
+.sign-in .submit {border-radius:8px}
+.sign-in .demo-note {background:#faf7ed;padding:11px;border-radius:7px;font-size:12px;color:#71502d}
+.sign-in .demo-note span {color:#775021;border-color:#dcc7a5}
+@media(min-width:851px) {
+ .cover .campus {max-height:53%;object-fit:cover;object-position:top}
+ .cover {border-right:1px solid #d8dfd2}
+}
+@media(max-width:520px) {
+ .cover .eyebrow::before {display:none}
+ .cover .eyebrow {font-size:9px}
+ .sign-in .roles button {font-size:13px}
 }

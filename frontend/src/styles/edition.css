@@ -1,0 +1,166 @@
+/* Typography and rhythm shared by the three workspaces */
+.workspace .mast {background:#fffefa;border-color:var(--hair)}
+.workspace .mast>span {font-weight:600;letter-spacing:-.018em}
+.workspace .content {padding-top:24px}
+.rail .rail-section {color:#9bb9ac;font-size:10px;letter-spacing:.15em}
+.rail .account {border-radius:8px;background:#ffffff08}
+.rail .account b {background:#eac78d}
+.rail nav b {margin-left:auto;min-width:21px;text-align:center;font-size:11px;font-weight:650;background:#edc686;color:#52370f;border-radius:12px;padding:2px 6px}
+.content .form-title {grid-column:1/-1;font:550 20px/1.3 var(--font-serif);padding-bottom:12px;border-bottom:1px solid var(--hair)}
+.content .form-title:not(:first-child) {margin-top:8px}
+.content [data-label=Seq],.content [data-label=Hash] {white-space:nowrap}
+.content [data-label=Hash] {font-variant-numeric:tabular-nums;color:#5c7168}
+.content[data-page=settings] .vs-card:has(table) {overflow-x:auto}
+@media(min-width:1001px){.compact .rail .rail-section {font-size:0}}
+.content .page-heading {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding-bottom:16px;border-bottom:1px solid #d9dfd3;margin-bottom:22px;
+}
+.page-heading .desk-print {width:clamp(128px,12vw,172px);flex:none}
+.content .page-heading h1 {
+  font:500 clamp(32px,3vw,45px)/1.12 var(--font-serif);
+  color:#103e34;letter-spacing:-.047em; margin-top:8px;
+}
+.content .page-heading time {
+  display:flex;align-items:center;gap:9px;
+  color:#596d60;font-size:12px;font-weight:580;letter-spacing:.025em
+}
+.page-heading time::before {content:"";height:2px;width:26px;background:#bd7938}
+.workspace .vs-card {border-radius:12px;box-shadow:0 2px 4px #27392304;border-color:var(--hair)}
+.content .vs-card h2,.content .vs-card h3,.content .panel-title h2,
+.content [role=dialog] h3,.content .notice-panel h2 {
+  font:550 21px/1.25 var(--font-serif);letter-spacing:-.034em;color:var(--ink)
+}
+.content .vs-card .vs-card h3,.content .library h3,.content[data-page=warnings] .vs-card h3 {
+  font:650 15px/1.4 var(--font-sans);letter-spacing:-.02em
+}
+.content p {line-height:1.6}
+.content .action {border-radius:8px}
+.content .action-danger {color:#993f29;background:#fff3ef}
+.content .action-danger:hover {background:#ffe5dc}
+.content .action-line:hover {border-color:#90ac9e;background:#f5f8f3}
+.content .status {padding:4px 8px;font-weight:580;border-radius:6px}
+.content .vs-card th,.content .record-heading {
+  padding-block:13px; background:#f1f3eb;color:#536359;font-size:12px;font-weight:620;
+  letter-spacing:.005em
+}
+.content td {overflow-wrap:anywhere}
+.content .vs-card tbody td {border-color:#e6e9e1;padding-block:17px}
+.content tbody tr:hover,.content .record:hover {background:#fbfaf4}
+.content .record-heading:hover {background:#f1f3eb}
+.content .record {gap:12px}
+.content .record .student-name {display:flex;align-items:center;gap:12px}
+.student-name>span {
+  width:36px;height:36px;flex:none;display:grid;place-items:center;
+  background:#e6efe8;color:#225848;font-size:12px;font-weight:650;border-radius:50%
+}
+.record:nth-of-type(3n+2) .student-name>span {background:#f7ecd9;color:#895024}
+.record:nth-of-type(3n) .student-name>span {background:#e7edf1;color:#3e6471}
+.record .student-name strong {letter-spacing:-.015em}
+.content .directory-tools {gap:12px}
+.content .directory-tools :is(input,select) {min-height:42px}
+.content .directory-footer {background:#fdfdf9;border-radius:0 0 12px 12px}
+.content .directory-footer button {background:white}
+.content form :is(input,select,textarea):focus-visible {border-color:#39856e;outline:3px solid #dceddf}
+.content [type=checkbox] {accent-color:var(--pine)}
+.content form label {line-height:1.5}
+.content form.vs-card,.content .record-fields {row-gap:19px}
+.content [role=dialog]>.vs-card {border-radius:16px}
+.content .vs-card summary {font-size:14px;font-weight:600;cursor:pointer}
+.content .vs-card summary::marker {color:#99723a}
+.content details.workflow>summary {display:flex;align-items:center;gap:10px;list-style:none}
+.content details.workflow>summary::before {
+  content:'+';display:grid;place-items:center;flex:none;background:#edf2eb;
+  width:25px;height:25px;border-radius:50%;color:var(--pine);font-size:18px;line-height:1
+}
+.content details.workflow[open]>summary::before {content:'−'}
+.content details.workflow>summary::-webkit-details-marker {display:none}
+.content details.workflow[open]>summary {padding-bottom:14px;border-bottom:1px solid var(--hair)}
+.content .course-entry form {display:grid;max-width:none;justify-items:stretch;align-items:end}
+.content .workflow>.thread-entry {border-left:3px solid #8bab96;background:#f6f8f3;border-radius:0 8px 8px 0}
+.content .workflow>.thread-entry strong {color:#194c3c}
+.content[data-page=security]>.workflow {
+  display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,1.55fr);column-gap:36px;
+  padding:clamp(20px,3vw,36px);align-items:start
+}
+.content[data-page=security]>.workflow>form {grid-column:2;grid-row:1/4;margin:0;padding-left:32px;border-left:1px solid var(--hair)}
+.content[data-page=security]>.workflow>p {grid-column:1}
+.content[data-page=security]>.workflow>details {grid-column:1/-1;border-top:1px solid var(--hair);padding-top:20px}
+.content .empty-cases {padding:clamp(24px,5vw,60px);text-align:center}
+.empty-cases p {color:var(--muted);font-size:14px;margin:10px auto 0;max-width:48ch}
+.content .library {overflow:hidden}
+.library header,.library article {display:flex;justify-content:space-between;gap:18px;align-items:center;padding:22px 26px}
+.library header {background:#f2f4eb;flex-wrap:wrap}
+.library article {border-top:1px solid var(--hair)}
+.library article:hover {background:#fffdf8}
+.library article>span {font:500 24px var(--font-serif);color:#a57239;letter-spacing:-.04em}
+.library article>div:first-of-type {flex:1}
+.library p {font-size:13px;color:var(--muted);margin-top:4px}
+.library [role=alert] {padding:12px 26px;color:#a13729}
+.content[data-page=uploads] .border-dashed {border-width:1.5px;border-color:#89aa98;background:#f6f9f3;padding:40px 16px}
+.content[data-page=uploads] .border-dashed:hover,.content[data-page=uploads] .border-dashed.border-blue-600 {background:#e9f3e9;border-color:#2c7660}
+.upload-guide ol {counter-reset:step;margin-top:18px}
+.upload-guide li {position:relative;padding:16px 0 16px 40px;font-size:13px;color:var(--muted);border-top:1px solid var(--hair);line-height:1.6}
+.upload-guide li::before {counter-increment:step;content:counter(step,decimal-leading-zero);position:absolute;left:0;font:500 18px var(--font-serif);color:#906336}
+.upload-guide strong {display:block;color:var(--ink);margin-bottom:3px}
+.empty-uploads {text-align:center;color:var(--muted)}
+.content[data-page=anomalies] .uppercase,.content[data-page=profile] .uppercase {letter-spacing:.02em;text-transform:none}
+.content[data-page=anomalies] .bg-rose-600 {background:#b6553d}
+.content[data-page=anomalies] .bg-amber-500 {background:#d79b4f}
+.content[data-page=anomalies] .vs-card:has(>.space-y-3) {padding:24px}
+.content[data-page=anomalies] .vs-card>.space-y-3 {padding-top:14px;border-top:1px solid var(--hair)}
+.content[data-page=settings] td[data-label=Entity] {text-transform:capitalize}
+.content :is([data-label=Action],[data-label=Reason]) {line-height:1.55}
+.content :is(.flex,.grid):has(>button[aria-pressed].cursor-pointer) {
+  background:transparent;padding:0;gap:12px;border:none;border-bottom:1px solid var(--hair);border-radius:0;flex-wrap:wrap;
+}
+.content button.cursor-pointer[aria-pressed] {padding:10px 4px;border-radius:0;background:transparent;box-shadow:none}
+.content button.cursor-pointer[aria-pressed=true] {color:var(--pine);box-shadow:inset 0 -2px var(--pine)}
+.content button.cursor-pointer[aria-pressed=false]:hover {color:var(--pine)}
+.content .student-banner {background:#f6f1e3;isolation:isolate;color:#214c40;border:1px solid #e6decd;min-height:194px}
+.content .student-banner>div {max-width:65%}
+.content .student-banner .campus {opacity:1;filter:none;mix-blend-mode:normal;width:42%;height:auto;left:auto;right:-3%;bottom:-2%;mask-image:linear-gradient(to right,transparent,#000 30%)}
+.content .student-banner h2 {color:#163f34;letter-spacing:-.045em;font-size:clamp(28px,2.7vw,40px)}
+.content .student-banner p {color:#495d50}
+.content .student-banner small {color:#47675a;font-size:12px;font-weight:600;letter-spacing:.06em}
+.content .academic-timeline>div {position:relative;border-color:#bad1c1;padding-left:20px}
+.academic-timeline>div::before {content:"";position:absolute;top:4px;left:-6px;width:10px;height:10px;border-radius:50%;background:var(--pine);box-shadow:0 0 0 4px white}
+.academic-timeline summary {color:#25614e}
+@media(min-width:1201px) {
+ .overview .kpis {gap:0;background:white;border:1px solid var(--hair);border-radius:12px;padding-block:18px}
+ .overview .kpis .kpi {padding-block:0;border:0;border-radius:0;box-shadow:none;background:transparent}
+ .overview .kpis .kpi+.kpi {border-left:1px solid var(--hair)}
+}
+@media(max-width:1150px) {
+ .content .record {padding-inline:14px}
+ .student-name>span {display:none}
+}
+@media(max-width:760px) {
+ .content[data-page=security]>.workflow {display:block}
+ .content[data-page=security]>.workflow>form {border:0;padding-left:0;margin-top:20px}
+ .content .page-heading {padding-bottom:13px;margin-bottom:18px}
+ .workspace .content {padding-top:20px}
+ .page-heading .desk-print {width:104px}
+ .content .page-heading h1 {font-size:30px}
+ .content .page-heading time {font-size:11px}
+ .content .course-entry form {grid-template-columns:minmax(0,1fr)}
+ .library article,.library header {padding:18px;gap:12px;flex-wrap:wrap}
+ .library article>div:first-of-type {flex:1 0 75%}
+ .library article>div:last-child {margin-left:36px}
+ .content .student-banner {min-height:170px}
+ .content .vs-card tbody td {padding-block:9px}
+ .content .vs-card h2,.content .vs-card h3 {font-size:19px}
+ .content[data-page=anomalies] .vs-card:has(>.space-y-3) {padding:16px}
+}
+@media(max-width:480px) {
+ .content .page-heading time::before {display:none}
+ .page-heading .desk-print {width:76px}
+ .content .page-heading h1 {font-size:26px}
+ .content .student-banner>div {max-width:85%}
+ .content .student-banner .campus {width:113px;right:-22px}
+ .content .student-banner p {max-width:85%}
+ .content .directory-tools .search-box,.content .directory-tools input[type=search] {width:100%}
+ .content details.workflow>summary {flex-wrap:wrap}
+}
+@media(max-width:360px) {.page-heading .desk-print{display:none}}
+@media print {.desk-print,.content .page-heading {display:none}}

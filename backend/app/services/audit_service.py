@@ -58,6 +58,9 @@ def record_audit_event(
     new_value: dict[str, Any] | None = None,
 ) -> AuditEvent:
     """Append a hash-chained audit event to the database."""
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        db.execute(text("SELECT pg_advisory_xact_lock(381991)"))
     last_event = db.execute(
         select(AuditEvent).order_by(AuditEvent.sequence_no.desc()).limit(1)
     ).scalar_one_or_none()

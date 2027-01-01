@@ -1,3 +1,7 @@
+import '../styles/edition.css';
+import { PageHeading } from './PageHeading';
+import { Security, Cases } from './Workflows';
+import { KeyRound, MessagesSquare } from 'lucide-react';
 import { Notifications } from './Notifications';
 import {
   LogOut,
@@ -25,7 +29,7 @@ interface AppShellProps {
   subtitle?: string;
   navItems: NavItem[];
   activeNav: string;
-  onSelectNav: (id: string) => void;
+  onSelectNav: (id: string, target?:string) => void;
   onLogout: () => void;
   onRefresh: () => void;
   children: ReactNode;
@@ -42,6 +46,8 @@ export function AppShell({
   onRefresh,
   children,
 }: AppShellProps) {
+  const [extra,setExtra]=useState('');
+  const [focus,setFocus]=useState<number>();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -56,7 +62,17 @@ export function AppShell({
     .map((p) => p[0]?.toUpperCase())
     .join('');
 
-  const page = navItems.find(item => item.id === activeNav);
+  const links=[...navItems];
+  if(user.role!=='STUDENT')links.push({id:'cases',label:'Review cases',section:'Account',icon:<MessagesSquare size={16}/>});
+  links.push({id:'security',label:'Account security',section:'Account',icon:<KeyRound size={16}/>});
+  const page=links.find(item=>item.id===(extra||activeNav));
+  function go(id:string,caseId?:number,target?:string){
+    setFocus(caseId);
+    if(id==='cases'||id==='security')setExtra(id);
+    else {setExtra('');onSelectNav(id,target);}
+    close();
+    window.scrollTo(0,0);
+  }
   const role = user.role === 'AICTE_ADMIN' ? 'AICTE' : user.role === 'STUDENT' ? 'Student' : 'Institution';
   const close = () => setMobileOpen(false);
   return <div className={'workspace' + (collapsed ? ' compact' : '') + (mobileOpen ? ' mobile-open' : '')}
@@ -67,10 +83,10 @@ export function AppShell({
         <button aria-label="Close navigation menu" onClick={close} className="mobile-toggle"><X size={20}/></button>
       </div>
       <nav aria-label="Main navigation">
-        {navItems.map((item,i)=><div key={item.id}>
-          {i > 0 && navItems[i-1].section !== item.section && <hr/>}
-          <button aria-current={activeNav === item.id ? 'page' : undefined} aria-label={item.label} title={item.label}
-            onClick={()=>{onSelectNav(item.id); close(); window.scrollTo(0,0);}}>
+        {links.map((item,i)=><div key={item.id}>
+          {item.section && (i === 0 || links[i-1].section !== item.section) && <p className="rail-section">{item.section}</p>}
+          <button aria-current={page?.id === item.id ? 'page' : undefined} aria-label={item.label} title={item.label}
+            onClick={()=>{go(item.id);}}>
             {item.icon}<span>{item.label}</span>
             {!!item.badge && <b>{item.badge}</b>}
           </button>
@@ -80,7 +96,7 @@ export function AppShell({
         {collapsed ? <PanelLeftOpen size={17}/> : <><PanelLeftClose size={17}/>Collapse sidebar</>}
       </button>
       <div className="account">
-        <b>{initials}</b>
+        <b>{initials}<i aria-hidden="true"/></b>
         <div><strong>{user.full_name}</strong><span>{user.role === 'STUDENT' ? 'Student' : role + ' admin'}</span></div>
         <button title="Sign out" aria-label="Sign out" onClick={onLogout}><LogOut size={17}/></button>
       </div>
@@ -89,14 +105,11 @@ export function AppShell({
       <header className="mast">
         <button className="mobile-toggle" onClick={()=>setMobileOpen(true)} aria-label="Open navigation menu"><Menu size={21}/></button>
         <span title={subtitle}>{role === 'Institution' ? title : role === 'AICTE' ? 'AICTE administration' : 'Student portal'}</span>
-        <div className="relative"><Notifications refresh={onRefresh} logout={onLogout}/></div>
+        <div className="relative"><Notifications role={user.role} go={go} refresh={onRefresh} logout={onLogout}/></div>
       </header>
-      <main className="content">
-        <div className="page-heading">
-          <h1>{page?.label}</h1>
-          <time>{new Intl.DateTimeFormat('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'}).format()}</time>
-        </div>
-        {children}
+      <main className="content" data-page={page?.id}>
+        {page && page.id !== 'dashboard' && <PageHeading page={page.id} student={user.role==='STUDENT'}/>}
+        {extra==='security'?<Security admin={user.role==='AICTE_ADMIN'}/>:extra==='cases'?<Cases key={focus} admin={user.role==='AICTE_ADMIN'} focus={focus}/>:children}
       </main>
     </div>
   </div>;

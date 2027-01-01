@@ -7,7 +7,7 @@ accuse institutions of misconduct.
 from datetime import date, timedelta
 import json
 from typing import Any
-from sqlalchemy import select
+from sqlalchemy import select, func, extract, or_
 from sqlalchemy.orm import Session
 from app.models.institution import Course, Institution
 from app.models.intelligence import AnomalyRecord
@@ -31,6 +31,9 @@ def _upsert_anomaly(
         select(AnomalyRecord).where(AnomalyRecord.fingerprint == fingerprint)
     ).scalar_one_or_none()
     if existing:
+        if existing.investigation_status == "AUTO_CLEARED":
+            existing.investigation_status = "OPEN"
+            existing.reviewer_notes = None
         existing.severity = severity
         existing.affected_records_json = json.dumps(affected_records)
         existing.reason = reason
@@ -56,10 +59,15 @@ def _upsert_anomaly(
 
 def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
     """Run all rule-based anomaly checks across institutions and persist findings."""
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        db.execute(text("select pg_advisory_xact_lock(381992)"))
+    before = {a.id:(a.investigation_status,a.reason) for a in db.scalars(select(AnomalyRecord))}
     findings: list[AnomalyRecord] = []
 
     # 1. Excess Enrolment
-    for item in get_national_intake_compliance(db):
+    intake = get_national_intake_compliance(db)
+    for item in intake:
         if item["potential_excess"] > 0:
             sev = "CRITICAL" if item["potential_excess"] >= 5 else "HIGH"
             findings.append(
@@ -95,6 +103,19 @@ def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
         enr = db.get(Enrolment, dup.conflicting_enrolment_id)
         if not enr:
             continue
+        if dup.flag_type in ("CROSS_INSTITUTION","INTRA_INSTITUTION"):
+            original = db.get(Enrolment,dup.primary_enrolment_id)
+            if (not original or original.enrolment_status != "ACTIVE" or
+                    enr.enrolment_status not in ("ACTIVE","PENDING_REVIEW")):
+                from app.services.audit_service import record_audit_event
+                from app.services.admissions import notify
+                dup.investigation_status = "AUTO_CLEARED"
+                record_audit_event(db,actor_user_id=None,actor_role="SYSTEM",entity_type="DUPLICATE_FLAG",
+                    entity_id=dup.id,action="OVERLAP_CLEARED",reason="Admissions no longer overlap")
+                for iid in {enr.institution_id,original.institution_id if original else enr.institution_id}:
+                    notify(db,"SYNC","",institution=iid)
+                notify(db,"SYNC","")
+                continue
         cat = (
             "REPEATED_DATA_INCONSISTENCIES"
             if dup.flag_type == "IDENTITY_CONFLICT"
@@ -117,14 +138,14 @@ def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
         )
 
     # 3. Unusual Withdrawal Patterns (>= 2 withdrawals and >= 25% withdrawal rate in a course)
-    courses = db.execute(select(Course)).scalars().all()
-    for crs in courses:
-        enrs = db.execute(select(Enrolment).where(Enrolment.course_id == crs.id)).scalars().all()
-        if len(enrs) < 3:
-            continue
-        withdrawn = [e for e in enrs if e.enrolment_status == "WITHDRAWN"]
-        rate = len(withdrawn) / len(enrs)
-        if len(withdrawn) >= 2 and rate >= 0.25:
+    stats = db.execute(select(Course,func.count(Enrolment.id),
+        func.count().filter(Enrolment.enrolment_status=="WITHDRAWN"))
+        .join(Enrolment).group_by(Course.id).having(func.count(Enrolment.id)>=3)).all()
+    for crs,total,n in stats:
+        rate = n/total
+        if n >= 2 and rate >= 0.25:
+            withdrawn = db.scalars(select(Enrolment).where(
+                Enrolment.course_id==crs.id, Enrolment.enrolment_status=="WITHDRAWN").limit(10)).all()
             findings.append(
                 _upsert_anomaly(
                     db,
@@ -135,9 +156,9 @@ def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
                     affected_records=[f"Enrolment #{e.id}" for e in withdrawn[:10]],
                     reason=(
                         f"{crs.course_name} ({crs.branch}, {crs.academic_year}) shows a "
-                        f"{round(rate * 100, 1)}% withdrawal rate ({len(withdrawn)} of {len(enrs)} records)."
+                        f"{round(rate * 100, 1)}% withdrawal rate ({n} of {total} records)."
                     ),
-                    evidence={"withdrawn_count": len(withdrawn), "total_records": len(enrs), "rate": round(rate, 3)},
+                    evidence={"withdrawn_count": n, "total_records": total, "rate": round(rate, 3)},
                     recommended_investigation=(
                         "Review student exit interviews, fee refund compliance, and admission counseling logs."
                     ),
@@ -146,7 +167,9 @@ def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
 
     # 4. Inconsistent Admission Dates
     future_cutoff = date.today() + timedelta(days=30)
-    bad_dates = db.execute(select(Enrolment)).scalars().all()
+    bad_dates = db.scalars(select(Enrolment).where(Enrolment.enrolment_status != "REMOVED",
+                  or_(extract("year", Enrolment.admission_date) != Enrolment.admission_year,
+                      Enrolment.admission_date > future_cutoff)))
     inst_bad_dates: dict[int, list[Enrolment]] = {}
     for enr in bad_dates:
         if enr.admission_date.year != enr.admission_year or enr.admission_date > future_cutoff:
@@ -170,34 +193,22 @@ def scan_and_persist_anomalies(db: Session) -> list[dict[str, Any]]:
             )
         )
 
-    # 5. Repeated APAAR Verification Mismatches per Institution
-    mismatch_rows = db.execute(
-        select(Enrolment, StudentIdentity)
-        .join(StudentIdentity, Enrolment.student_identity_id == StudentIdentity.id)
-        .where(StudentIdentity.apaar_verification_status == "MISMATCH_FLAGGED")
-    ).all()
-    inst_mismatches: dict[int, list[str]] = {}
-    for enr, ident in mismatch_rows:
-        inst_mismatches.setdefault(enr.institution_id, []).append(ident.masked_apaar)
-    for inst_id, masked_list in inst_mismatches.items():
-        findings.append(
-            _upsert_anomaly(
-                db,
-                fingerprint=f"MISMATCH:{inst_id}",
-                institution_id=inst_id,
-                category="REPEATED_DATA_INCONSISTENCIES",
-                severity="HIGH",
-                affected_records=masked_list[:10],
-                reason=(
-                    f"{len(masked_list)} student record(s) failed APAAR demographic consistency against "
-                    f"the configured identity directory."
-                ),
-                evidence={"mismatch_count": len(masked_list)},
-                recommended_investigation="Verify government ID / Aadhaar-seeded APAAR name and DOB records.",
-            )
-        )
-
+    findings.extend(peer_findings(db, intake))
+    active = {a.id for a in findings}
+    for a in db.scalars(select(AnomalyRecord)):
+        if a.id not in active and a.investigation_status != "AUTO_CLEARED":
+            a.investigation_status = "AUTO_CLEARED"
     db.flush()
+    after = {a.id:(a.investigation_status,a.reason) for a in db.scalars(select(AnomalyRecord))}
+    if before != after:
+        from app.services.admissions import notify
+        from app.services.audit_service import record_audit_event
+        for key, (status, reason) in after.items():
+            if before.get(key) != (status, reason):
+                record_audit_event(db,actor_user_id=None,actor_role="SYSTEM",entity_type="ANOMALY",
+                    entity_id=key,action="ANOMALY_RECONCILED",reason="Rule evaluation",
+                    new_value={"investigation_status":status})
+        notify(db,"SYNC","")
     return list_anomalies(db)
 
 
@@ -213,6 +224,7 @@ def list_anomalies(
         .join(Institution, AnomalyRecord.institution_id == Institution.id)
         .order_by(AnomalyRecord.detected_at.desc())
     )
+    stmt = stmt.where(AnomalyRecord.investigation_status != 'AUTO_CLEARED')
     if severity:
         stmt = stmt.where(AnomalyRecord.severity == severity.upper())
     if category:
@@ -228,7 +240,7 @@ def list_anomalies(
             "institution_name": inst.name,
             "aicte_code": inst.aicte_code,
             "category": a.category,
-            "course_id": int(a.fingerprint.split(":")[-1]) if a.fingerprint.startswith(("EXCESS:", "WITHDRAWAL:")) else None,
+            "course_id": int(a.fingerprint.split(":")[-1]) if a.fingerprint.startswith(("EXCESS:", "WITHDRAWAL:", "PEER:")) else None,
             "severity": a.severity,
             "affected_records": json.loads(a.affected_records_json),
             "reason": a.reason,
@@ -240,3 +252,28 @@ def list_anomalies(
         }
         for a, inst in rows
     ]
+
+
+def peer_findings(db, intake=None):
+    """Robust low-fill outliers among comparable programme/year cohorts."""
+    from collections import defaultdict
+    from statistics import median
+    groups = defaultdict(list)
+    for row in intake if intake is not None else get_national_intake_compliance(db):
+        if row["total_permitted_seats"] >= 20 and row["actual_enrolment"] > 0:
+            groups[row["course_name"].strip().casefold(), row["academic_year"]].append(row)
+    for cohort in groups.values():
+        if len(cohort) < 8 or len({r["institution_id"] for r in cohort}) < 5:
+            continue
+        rates = [100 * r["actual_enrolment"] / r["total_permitted_seats"] for r in cohort]
+        center = median(rates)
+        mad = median(abs(r - center) for r in rates)
+        for r, rate in zip(cohort, rates):
+            if center - rate < max(25, 3.5 * 1.4826 * mad):
+                continue
+            yield _upsert_anomaly(db, fingerprint=f"PEER:{r['course_id']}",
+                institution_id=r["institution_id"], category="LOW_COHORT_FILL", severity="MEDIUM",
+                affected_records=[r["branch"]], evidence=dict(median=center, mad=mad, sample=len(rates), rate=rate),
+                reason=f"{r['course_name']} / {r['branch']} ({r['academic_year']}) filled {rate:.1f}% of seats. "
+                       f"The median across {len(rates)} programme cohorts is {center:.1f}% (median absolute deviation {mad:.1f} points).",
+                recommended_investigation="Check reporting deadlines, missing uploads and actual demand before taking action.")

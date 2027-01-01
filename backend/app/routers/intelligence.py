@@ -11,7 +11,7 @@ from app.models.intelligence import AnomalyRecord
 from app.models.user import User
 from app.services.anomaly_service import list_anomalies, scan_and_persist_anomalies
 from app.services.audit_service import record_audit_event
-from app.services.admissions import notify
+from app.routers.workflows import request_case
 from app.services.quality_service import get_all_institutions_quality_scores
 
 router = APIRouter(prefix="/intelligence", tags=["Phase 3 Intelligence"])
@@ -78,8 +78,8 @@ def review_anomaly(
     anomaly.reviewer_notes = payload.reviewer_notes.strip()
     anomaly.reviewed_by_user_id = current_user.id
     if payload.request_clarification:
-        notify(db, "CLARIFICATION", f"Finding #{anomaly.id} · {anomaly.category.replace('_', ' ').lower()} · {notes}",
-               institution=anomaly.institution_id)
+        request_case(db,current_user,"ANOMALY",anomaly.id,anomaly.institution_id,
+                     f"Finding #{anomaly.id} · {anomaly.category.replace('_',' ').lower()}",notes)
 
     record_audit_event(
         db,

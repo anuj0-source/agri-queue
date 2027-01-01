@@ -1,42 +1,35 @@
+import { IssueCode, Records } from './Workflows';
 import { Timeline } from './Timeline';
 import { useEffect, useState } from 'react';
-import { AlertCircle, History, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, History, X } from 'lucide-react';
 import { apiRequest } from '../api/client';
-import type { AuditEventItem, EnrolmentRecord, VerificationHistoryData } from '../types/api';
+import type { AuditEventItem, EnrolmentRecord } from '../types/api';
 import { StatusBadge } from './StatusBadge';
 
 export function StudentHistoryPanel({
-  student,
+  student, institution,
   onClose,
 }: {
-  student: EnrolmentRecord;
+  student: EnrolmentRecord; institution?:boolean;
   onClose: () => void;
 }) {
-  const [attempts, setAttempts] = useState<VerificationHistoryData['attempts']>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      apiRequest<VerificationHistoryData>(
-        `/validation/apaar/history/${student.student_identity_id}`
-      ),
-      apiRequest<AuditEventItem[]>(
-        `/analytics/audit-events?entity_type=ENROLMENT&entity_id=${student.id}&limit=20`
-      ),
-    ])
-      .then(([vh, ae]) => {
+    apiRequest<AuditEventItem[]>(
+      `/analytics/audit-events?entity_type=ENROLMENT&entity_id=${student.id}&limit=20`
+    ).then(ae => {
         if (!cancelled) {
-          setAttempts(vh.data.attempts.filter(a => !a.is_mock));
           setAuditEvents(ae.data);
           setError(null);
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Unable to load verification and audit history.');
+          setError(err instanceof Error ? err.message : 'Unable to load audit history.');
         }
       })
       .finally(() => {
@@ -50,7 +43,7 @@ export function StudentHistoryPanel({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose();
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -61,7 +54,7 @@ export function StudentHistoryPanel({
       role="dialog"
       aria-modal="true"
       aria-label={`Student history for ${student.full_name}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0a1c18]/55 backdrop-blur-[10px] p-4"
       onClick={onClose}
     >
       <div
@@ -93,7 +86,9 @@ export function StudentHistoryPanel({
         </div>
 
         <div className="p-6 overflow-y-auto space-y-4">
-          <Timeline identity={student.student_identity_id} />
+          {institution && ['ACTIVE','COMPLETED'].includes(student.enrolment_status) && <IssueCode eid={student.id}/>}
+          <Records sid={student.student_identity_id} student={institution?student:undefined}/>
+          <Timeline manage={institution} identity={student.student_identity_id} />
           {error && (
             <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800 flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -103,30 +98,10 @@ export function StudentHistoryPanel({
 
           {loading ? (
             <p className="text-xs text-slate-500 py-6 text-center">
-              Loading verification &amp; audit logs...
+              Loading audit logs...
             </p>
           ) : (
-            <div className={attempts.length ? "grid lg:grid-cols-2 gap-5 text-xs" : "text-xs"}>
-              {attempts.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                    <ShieldCheck className="h-4 w-4 text-teal-600" /> APAAR Verification Attempts
-                  </div>
-                  {attempts.map((a) => (
-                      <div key={a.id} className="rounded-xl bg-[#f5f8f5] border border-[#dee6e0] p-3.5 space-y-1.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-900">{a.provider_name}</span>
-                          <StatusBadge status={a.outcome} />
-                        </div>
-                        <p className="text-slate-600">{a.details?.message}</p>
-                        <div className="text-[10px] text-slate-400">
-                          {new Date(a.attempted_at).toLocaleString()}
-                        </div>
-                      </div>
-                  ))}
-                </div>
-              )}
-
+            <div className="text-xs">
               <div className="space-y-2.5">
                 <div className="font-bold text-slate-800">Audit events</div>
                 {auditEvents.length ? (

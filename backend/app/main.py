@@ -7,12 +7,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, prepare_indexes, upgrade_progress
 from app.core.responses import error_response, ok_response
 from app.models import *  # noqa: F401, F403 - register models
 from app.routers import analytics, auth, enrolments, institutions, intelligence, validation, wallet
 from app.seed import seed_initial_data
-from app.routers import activity
+from app.routers import activity, accounts, workflows
+from app.core.vault import protect_existing
 from app.services.admissions import initialize_existing_alerts
 
 settings = get_settings()
@@ -20,27 +21,65 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    settings.validate_deployment()
     Base.metadata.create_all(bind=engine)
+    upgrade_progress(engine)
+    prepare_indexes(engine)
+    protect_existing(engine)
     db = SessionLocal()
     try:
-        seed_initial_data(db)
+        if settings.ENVIRONMENT in ("development", "test"):
+            seed_initial_data(db)
+
+        else:
+            from sqlalchemy import select
+            from app.models.user import User
+            from app.core.security import verify_password
+            demo = {"admin@aicte-india.org":"Aicte@2026","registrar@piet.edu.in":"Inst@2026",
+                    "aarav.sharma@student.vidyasetu.in":"Student@2026","admin@jsmt.edu.in":"Inst@2026"}
+            if any(verify_password(demo[u.email],u.password_hash)
+                   for u in db.scalars(select(User).where(User.email.in_(demo.keys())))):
+                raise RuntimeError("Use a fresh production database without demonstration accounts.")
+        accounts.backfill(db)
         initialize_existing_alerts(db)
     finally:
         db.close()
-    yield
+    if settings.ENVIRONMENT == "test":
+        yield
+        return
+    import asyncio
+    from app.services.maintenance import worker
+    from app.services.activation_mail import worker as mail_worker
+    task = asyncio.create_task(worker())
+    mail_task = asyncio.create_task(mail_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        mail_task.cancel()
+        await asyncio.gather(task, mail_task, return_exceptions=True)
 
 
 app = FastAPI(
     title="VIDYA-SETU API",
+    openapi_url=None if settings.ENVIRONMENT=="production" else "/openapi.json",
     description="National Academic Identity & Student Enrolment Intelligence Platform for AICTE.",
     version=settings.APP_VERSION,
     lifespan=lifespan,
 )
 
+@app.middleware("http")
+async def privacy_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.CORS_ORIGINS,
+    allow_origins=[settings.PORTAL_URL.rstrip("/")] if settings.ENVIRONMENT=="production" else settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -62,9 +101,21 @@ async def validation_exception_handler(_request: Request, exc: RequestValidation
         content=error_response(
             code="REQUEST_VALIDATION_ERROR",
             message="One or more request fields failed validation.",
-            details=exc.errors(),
+            details=[{"field": err["loc"], "message":err["msg"]} for err in exc.errors()],
         ),
     )
+
+
+@app.get("/api/v1/ready")
+def readiness():
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1 FROM users LIMIT 1"))
+    except SQLAlchemyError:
+        raise HTTPException(503,"Database unavailable.") from None
+    return ok_response(True)
 
 
 @app.get("/api/v1/health")
@@ -72,13 +123,15 @@ def health_check():
     return ok_response(
         {
             "service": settings.APP_NAME,
+            "demo": settings.ENVIRONMENT == "development",
             "version": settings.APP_VERSION,
-            "apaar_provider_mode": settings.APAAR_PROVIDER_MODE,
         }
     )
 
 
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(accounts.router, prefix="/api/v1")
+app.include_router(workflows.router, prefix="/api/v1")
 app.include_router(activity.router, prefix="/api/v1")
 app.include_router(institutions.router, prefix="/api/v1")
 app.include_router(enrolments.router, prefix="/api/v1")

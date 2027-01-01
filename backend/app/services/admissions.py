@@ -21,7 +21,7 @@ class Notice(Base):
     created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
-def notify(db: Session, kind, message, *, institution=None, student=None):
+def notify(db: Session, kind, message, *, institution=None, student=None, target=None):
     recipients = select(User.id).where(User.is_active.is_(True))
     if institution:
         recipients = recipients.where(User.role == "INSTITUTION_ADMIN", User.institution_id == institution)
@@ -30,7 +30,12 @@ def notify(db: Session, kind, message, *, institution=None, student=None):
     else:
         recipients = recipients.where(User.role == "AICTE_ADMIN")
     for uid in db.scalars(recipients):
-        db.add(Notice(user_id=uid, kind=kind, message=message, seen=kind == "SYNC"))
+        row = Notice(user_id=uid, kind=kind, message=message, seen=kind=="SYNC")
+        db.add(row)
+        if target:
+            from app.models.workflows import Destination
+            db.flush()
+            db.add(Destination(notice_id=row.id, target=target))
 
 
 def study_year(e, today=None):
@@ -39,6 +44,9 @@ def study_year(e, today=None):
         today = utc_now().astimezone(timezone(timedelta(hours=5, minutes=30))).date()
     if e.enrolment_status != "ACTIVE" and e.updated_at:
         today = min(today, e.updated_at.date())
+    progress = getattr(e, "progress", None)
+    if progress and (progress.mode != "REGULAR" or progress.delay):
+        return (e.current_semester + 1) // 2
     start = e.admission_date
     return max(1, today.year - start.year + 1 - ((today.month, today.day) < (start.month, start.day)))
 
@@ -51,8 +59,8 @@ def check_capacity(db, course):
                    f"({course.academic_year}) exceeds intake by {stats['potential_excess']}. "
                    f"{stats['actual_enrolment']} active, {course.approved_intake} regular seats "
                    f"and {course.permitted_supernumerary} additional seats.")
-        notify(db, "INTAKE", message)
-        notify(db, "INTAKE", message, institution=course.institution_id)
+        notify(db, "INTAKE", message, target=f"course:{course.id}")
+        notify(db, "INTAKE", message, institution=course.institution_id,target=f"course:{course.id}")
     return stats
 
 
@@ -70,7 +78,7 @@ def admission_changed(db, e, *, previous=None, flags=None, allowed=False, seat_c
             notify(db, "MULTIPLE_COURSES",
                    f"{e.institution_student_id} already has an active enrolment. Review the additional "
                    f"{e.course.course_name} / {e.course.branch} admission in Students.",
-                   institution=e.institution_id)
+                   institution=e.institution_id,target=f"admission:{e.id}")
     if previous == "PENDING_REVIEW" and e.enrolment_status != previous:
         for flag in db.scalars(select(DuplicateFlag).where(
                 DuplicateFlag.conflicting_enrolment_id == e.id,
@@ -81,12 +89,12 @@ def admission_changed(db, e, *, previous=None, flags=None, allowed=False, seat_c
     text = (f"{e.institution.name} · {e.institution_student_id} · {e.course.course_name} "
             f"{e.course.branch} · {e.enrolment_status.replace('_', ' ').lower()}")
     if allowed:
-        notify(db, "MULTIPLE_ALLOWED", "Institution allowed an additional enrolment. " + text)
+        notify(db, "MULTIPLE_ALLOWED", "Institution allowed an additional enrolment. " + text, target=f"record:{e.id}")
     elif e.enrolment_status == "REMOVED":
-        notify(db, "STUDENT_REMOVED", text)
+        notify(db, "STUDENT_REMOVED", text,target=f"record:{e.id}")
     else:
         notify(db, "SYNC", "")
-    notify(db, "STUDENT_UPDATE", text + f" · Semester {e.current_semester}", student=e.student_identity_id)
+    notify(db, "STUDENT_UPDATE", text + f" · Semester {e.current_semester}", student=e.student_identity_id,target=f"record:{e.id}")
     notify(db, "SYNC", "", institution=e.institution_id)
     db.flush()
     if (activating or seat_changed) and e.enrolment_status == "ACTIVE":

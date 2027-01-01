@@ -27,11 +27,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
-def create_access_token(subject: str, role: str, institution_id: int | None = None) -> str:
+def create_access_token(subject: str, role: str, institution_id: int | None = None, version: int = 0) -> str:
     """Create a signed JWT access token."""
     now = datetime.now(timezone.utc)
     payload = {
-        "sub": subject,
+        "sub": subject, "version": version,
         "role": role,
         "institution_id": institution_id,
         "iat": int(now.timestamp()),

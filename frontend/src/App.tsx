@@ -1,3 +1,5 @@
+import { Toaster } from './components/Toaster';
+import {Recovery} from './components/Workflows';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { apiRequest, getStoredToken, setStoredToken } from './api/client';
 import { LoginView } from './components/LoginView';
@@ -25,6 +27,15 @@ function RouteLoader() {
 }
 
 export function App() {
+  const [recovery,setRecovery]=useState('');
+  useEffect(()=>{
+    function issued(event:Event){
+      handleLogout();
+      setRecovery((event as CustomEvent<string>).detail);
+    }
+    window.addEventListener('recovery-issued',issued);
+    return ()=>window.removeEventListener('recovery-issued',issued);
+  },[]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   useEffect(() => {
@@ -51,10 +62,21 @@ export function App() {
     setUser(null);
   }
 
+  const page = renderPage();
+  return <>{page}<Toaster /></>;
+
+  function renderPage() {
   if (checkingSession) {
     return <RouteLoader />;
   }
 
+  if(recovery)return <main className="min-h-screen grid place-items-center p-5">
+    <section className="vs-card workflow max-w-md">
+      <h2>Account security updated</h2>
+      <Recovery code={recovery}/>
+      <button className="action action-solid" onClick={()=>setRecovery('')}>Sign in again</button>
+    </section>
+  </main>;
   if (!user) {
     return (
       <LoginView
@@ -77,6 +99,7 @@ export function App() {
       )}
     </Suspense>
   );
+  }
 }
 
 export default App;

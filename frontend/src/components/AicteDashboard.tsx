@@ -1,6 +1,10 @@
+import { useToastBridge } from './toastStore';
+import { FormModal, FormSection } from './FormModal';
+import { usePersistedDraft, useSessionState } from './usePersistedDraft';
+import { ReportLibrary } from './ReportLibrary';
 import { ReviewActions } from './ReviewActions';
 import { InputField } from './InputField';
-import { StudentDirectory } from './StudentDirectory';
+import { CollegeDirectory, StudentDirectory } from './StudentDirectory';
 import { Overview } from './Overview';
 import { listAll } from '../api/client';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -11,7 +15,6 @@ import {
   Building2,
   Check,
   CheckCircle2,
-  Download,
   FileSpreadsheet,
   LayoutDashboard,
   Lock,
@@ -21,11 +24,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   Users,
-  X,
 } from 'lucide-react';
 import { useConfirmation } from './useConfirmation';
 import { ActionButton } from './ActionButton';
-import { apiRequest, downloadFile } from '../api/client';
+import { apiRequest } from '../api/client';
 import type {
   AnomalyItem,
   AuditEventItem,
@@ -56,6 +58,21 @@ type AicteNav =
   | 'reports'
   | 'settings';
 
+const INST_DEFAULTS = {
+  aicte_code: '',
+  aicte_approval_ref: '',
+  name: '',
+  institution_type: 'Engineering & Technology',
+  state: '',
+  district: '',
+  address: '',
+  contact_email: '',
+  contact_phone: '',
+  admin_email: '',
+  admin_name: '',
+  admin_password: '',
+};
+
 export function AicteDashboard({
   user,
   onLogout,
@@ -63,8 +80,9 @@ export function AicteDashboard({
   user: UserProfile;
   onLogout: () => void;
 }) {
+  const storageScope = `vs:aicte:${user.id}`;
   const { ask, confirmation } = useConfirmation();
-  const [activeNav, setActiveNav] = useState<AicteNav>('dashboard');
+  const [activeNav, setActiveNav] = useSessionState<AicteNav>(`${storageScope}:nav`, 'dashboard');
   const [overview, setOverview] = useState<NationalOverview | null>(null);
   const [institutions, setInstitutions] = useState<Institution[]>([]);
   const [duplicates, setDuplicates] = useState<DuplicateFlag[]>([]);
@@ -80,6 +98,8 @@ export function AicteDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
+  useToastBridge(error, setError, 'error');
+  useToastBridge(actionMsg, setActionMsg, 'success');
 
   const [analyticsSubTab, setAnalyticsSubTab] = useState<
     'overview' | 'courses' | 'compliance' | 'quality'
@@ -87,20 +107,15 @@ export function AicteDashboard({
   const [roster, setRoster] = useState<number | null>(null);
   const [alertFilter, setAlertFilter] = useState<'ALL' | 'OPEN' | 'CROSS_INSTITUTION'>('ALL');
   const [institutionQuery,setInstitutionQuery] = useState("");
-  const [showNewInst, setShowNewInst] = useState(false);
-  const [instForm, setInstForm] = useState({
-    aicte_code: '',
-    aicte_approval_ref: '',
-    name: '',
-    institution_type: 'Engineering & Technology',
-    state: '',
-    district: '',
-    address: '',
-    contact_email: '',
-    contact_phone: '',
-    admin_email: '',
-    admin_name: '',
-    admin_password: '',
+  const [showNewInst, setShowNewInst] = useSessionState<boolean>(`${storageScope}:modal:new-inst`, false);
+  const [registeringInst, setRegisteringInst] = useState(false);
+  const {
+    value: instForm,
+    setValue: setInstForm,
+    isDirty: instDirty,
+    clearDraft: clearInstDraft,
+  } = usePersistedDraft(`${storageScope}:draft:new-inst`, INST_DEFAULTS, {
+    excludeKeys: ['admin_password'],
   });
   const [historyStudent, setHistoryStudent] = useState<EnrolmentRecord | null>(null);
 
@@ -113,7 +128,7 @@ export function AicteDashboard({
         apiRequest<NationalOverview>('/analytics/national-overview'),
         listAll<Institution>('/institutions'),
         apiRequest<DuplicateFlag[]>('/validation/duplicates'),
-        listAll<EnrolmentRecord>('/enrolments'),
+        apiRequest<EnrolmentRecord[]>('/enrolments?dashboard=true'),
         apiRequest<AuditEventItem[]>('/analytics/audit-events?limit=40'),
         apiRequest<AnomalyItem[]>('/intelligence/anomalies'),
         apiRequest<InstitutionQualitySummary[]>('/intelligence/quality-scores'),
@@ -138,7 +153,7 @@ export function AicteDashboard({
       apiRequest<NationalOverview>('/analytics/national-overview'),
       listAll<Institution>('/institutions'),
       apiRequest<DuplicateFlag[]>('/validation/duplicates'),
-      listAll<EnrolmentRecord>('/enrolments'),
+      apiRequest<EnrolmentRecord[]>('/enrolments?dashboard=true'),
       apiRequest<AuditEventItem[]>('/analytics/audit-events?limit=40'),
       apiRequest<AnomalyItem[]>('/intelligence/anomalies'),
       apiRequest<InstitutionQualitySummary[]>('/intelligence/quality-scores'),
@@ -188,6 +203,7 @@ export function AicteDashboard({
     e.preventDefault();
     setError(null);
     setActionMsg(null);
+    setRegisteringInst(true);
     try {
       await apiRequest('/institutions', {
         method: 'POST',
@@ -199,25 +215,14 @@ export function AicteDashboard({
           admin_password: instForm.admin_password || null,
         }),
       });
+      clearInstDraft(INST_DEFAULTS);
       setShowNewInst(false);
-      setInstForm({
-        aicte_code: '',
-        aicte_approval_ref: '',
-        name: '',
-        institution_type: 'Engineering & Technology',
-        state: '',
-        district: '',
-        address: '',
-        contact_email: '',
-        contact_phone: '',
-        admin_email: '',
-        admin_name: '',
-        admin_password: '',
-      });
       setActionMsg('Institution registered and logged in audit trail.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.');
+    } finally {
+      setRegisteringInst(false);
     }
   }
 
@@ -246,11 +251,6 @@ export function AicteDashboard({
   const findings = standalone.filter(a => alertFilter === 'ALL' || (alertFilter === 'OPEN'
     ? a.investigation_status === 'OPEN' : a.evidence.flag_type === 'CROSS_INSTITUTION'));
   const records = new Map(students.map(s => [s.id, s]));
-  function relatedStudents(a: AnomalyItem) {
-    return students.filter(s => s.institution_id === a.institution_id &&
-      (!a.course_id || s.course_id === a.course_id) &&
-      (a.category !== 'EXCESS_ENROLMENT' || s.enrolment_status === 'ACTIVE'));
-  }
   const navItems: NavItem[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, section: 'Overview' },
     { id: 'institutions', label: 'Institutions', icon: <Building2 className="h-4 w-4" />, section: 'Registry' },
@@ -285,21 +285,29 @@ export function AicteDashboard({
       subtitle="National Academic Identity, Enrolment Intelligence & Compliance Command"
       navItems={navItems}
       activeNav={activeNav}
-      onSelectNav={(id) => setActiveNav(id as AicteNav)}
+      onSelectNav={(id,target) => {
+        setActiveNav(id as AicteNav);
+        if(target?.startsWith('flag:')){
+          setAlertFilter('ALL');
+          requestAnimationFrame(()=>document.getElementById(target)?.scrollIntoView({block:'center'}));
+        }
+        if(target?.startsWith('record:')){
+          void apiRequest<EnrolmentRecord[]>('/enrolments?record_id='+Number(target.split(':')[1]))
+            .then(r=>setHistoryStudent(r.data[0]??null)).catch(e=>setError(e.message));
+        }
+        if(target?.startsWith('course:')){
+          setAlertFilter('ALL');
+          const match=anomalies.find(a=>a.course_id===Number(target.split(':')[1])&&a.category==='EXCESS_ENROLMENT');
+          if(match){
+            setRoster(match.id);
+            requestAnimationFrame(()=>document.getElementById('finding-'+match.id)?.scrollIntoView({block:'start'}));
+          }else{setAnalyticsSubTab('compliance');setActiveNav('analytics');}
+        }
+      }}
       onLogout={onLogout}
       onRefresh={loadAll}
     >
       <div className="space-y-6">
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
-            {error}
-          </div>
-        )}
-        {actionMsg && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-xs text-teal-800">
-            {actionMsg}
-          </div>
-        )}
 
         {loading && !overview ? (
           <div className="vs-card p-10 text-center text-sm text-slate-500">
@@ -310,6 +318,10 @@ export function AicteDashboard({
         {activeNav === 'dashboard' && overview && (
           <Overview students={students} institutions={overview.kpis.total_institutions}
             courses={overview.intake_compliance} onHistory={setHistoryStudent}
+            hero={{
+              eyebrow: `National overview · ${overview.kpis.total_institutions.toLocaleString('en-IN')} institutions · ${overview.kpis.unique_apaar_identities.toLocaleString('en-IN')} APAAR identities`,
+              name: user.full_name,
+            }}
             onStudents={()=>setActiveNav('students')}
             onCourses={()=>{setAnalyticsSubTab('compliance'); setActiveNav('analytics');}}
             reviews={[
@@ -318,8 +330,8 @@ export function AicteDashboard({
               {title:'Pending institutions',value:institutions.filter(i=>i.approval_status==='PENDING').length,open:()=>setActiveNav('institutions')},
             ]}
             actions={<>
-              <ActionButton icon={<Plus size={16}/>} onClick={()=>{setShowNewInst(true);setActiveNav('institutions');}}>Add institution</ActionButton>
-              <ActionButton variant="outline" onClick={()=>setActiveNav('reports')}>Reports</ActionButton>
+              <ActionButton icon={<Plus size={16}/>} onClick={() => setShowNewInst(true)}>Add institution</ActionButton>
+              <ActionButton variant="outline" icon={<FileSpreadsheet size={15}/>} onClick={()=>setActiveNav('reports')}>Reports</ActionButton>
             </>}
           />
         )}
@@ -334,10 +346,10 @@ export function AicteDashboard({
               <ActionButton
                 variant="primary"
                 size="md"
-                icon={showNewInst ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-                onClick={() => setShowNewInst(!showNewInst)}
+                icon={<Plus className="h-4 w-4" />}
+                onClick={() => setShowNewInst(true)}
               >
-                {showNewInst ? 'Close Form' : 'Add institution'}
+                Add institution
               </ActionButton>
             </div>
 
@@ -365,31 +377,6 @@ export function AicteDashboard({
                 ]}
               />
             </div>
-
-            {showNewInst && (
-              <form
-                onSubmit={handleRegisterInstitution}
-                className="vs-card p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
-              >
-                <InputField label="AICTE Code *" value={instForm.aicte_code} onChange={(v) => setInstForm({ ...instForm, aicte_code: v })} required placeholder="AICTE-DL-2026-004" />
-                <InputField label="Approval Reference *" value={instForm.aicte_approval_ref} onChange={(v) => setInstForm({ ...instForm, aicte_approval_ref: v })} required />
-                <InputField label="Institution Name *" value={instForm.name} onChange={(v) => setInstForm({ ...instForm, name: v })} required />
-                <InputField label="Type *" value={instForm.institution_type} onChange={(v) => setInstForm({ ...instForm, institution_type: v })} required />
-                <InputField label="State *" value={instForm.state} onChange={(v) => setInstForm({ ...instForm, state: v })} required />
-                <InputField label="District *" value={instForm.district} onChange={(v) => setInstForm({ ...instForm, district: v })} required />
-                <InputField label="Address *" value={instForm.address} onChange={(v) => setInstForm({ ...instForm, address: v })} required />
-                <InputField label="Contact Email *" type="email" value={instForm.contact_email} onChange={(v) => setInstForm({ ...instForm, contact_email: v })} required />
-                <InputField label="Contact Phone *" value={instForm.contact_phone} onChange={(v) => setInstForm({ ...instForm, contact_phone: v })} required />
-                <InputField required label="Admin Login Email" type="email" value={instForm.admin_email} onChange={(v) => setInstForm({ ...instForm, admin_email: v })} />
-                <InputField label="Admin Name" value={instForm.admin_name} onChange={(v) => setInstForm({ ...instForm, admin_name: v })} />
-                <InputField required label="Admin Password (Min 8)" type="password" value={instForm.admin_password} onChange={(v) => setInstForm({ ...instForm, admin_password: v })} />
-                <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
-                  <ActionButton type="submit" variant="success" size="md" icon={<CheckCircle2 className="h-3.5 w-3.5" />}>
-                    Register Institution
-                  </ActionButton>
-                </div>
-              </form>
-            )}
 
             <div className="vs-card overflow-hidden">
               <div className="overflow-x-auto">
@@ -474,7 +461,7 @@ export function AicteDashboard({
           </div>
         )}
 
-        {activeNav === 'students' && <StudentDirectory students={students} history={setHistoryStudent} />}
+        {activeNav === 'students' && <CollegeDirectory institutions={institutions} revision={students} history={setHistoryStudent} />}
 
         {activeNav === 'analytics' && overview && (
           <div className="space-y-5">
@@ -492,7 +479,7 @@ export function AicteDashboard({
                   <button
                     key={k}
                     type="button"
-                    onClick={() => setAnalyticsSubTab(k)}
+                    aria-pressed={analyticsSubTab===k} onClick={() => setAnalyticsSubTab(k)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                       analyticsSubTab === k
                         ? 'bg-blue-700 text-white shadow-xs'
@@ -537,7 +524,7 @@ export function AicteDashboard({
 
             {analyticsSubTab === 'courses' && (
               <div className="vs-card p-5 space-y-3">
-                <h3 className="text-sm font-bold text-[#172f29]">Course Capacity Utilization</h3>
+                <h3 className="text-sm font-bold text-[#172f29]">Course capacity</h3>
                 {overview.course_distribution.map((c) => {
                   const pct = c.permitted_seats > 0 ? Math.min(100, Math.round((c.active_enrolments / c.permitted_seats) * 100)) : 0;
                   return (
@@ -590,7 +577,7 @@ export function AicteDashboard({
             {analyticsSubTab === 'quality' && (
               <div className="vs-card overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#172f29]">Institution Data Quality Scores</h3>
+                  <h3 className="text-sm font-bold text-[#172f29]">Institution data quality</h3>
                   <span className="text-[11px] text-slate-500">
                     Internal data readiness indicators — not official AICTE accreditations or rankings.
                   </span>
@@ -628,9 +615,9 @@ export function AicteDashboard({
           <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-extrabold text-[#172f29]">Anomaly &amp; Duplicate Detection</h2>
+                <h2 className="text-base font-extrabold text-[#172f29]">Flagged records</h2>
                 <p className="text-xs text-slate-500">
-                  Review flagged records before taking action.
+                  Check the evidence before recording a decision.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -664,7 +651,7 @@ export function AicteDashboard({
                     <button
                       key={k}
                       type="button"
-                      onClick={() => setAlertFilter(k)}
+                      aria-pressed={alertFilter===k} onClick={() => setAlertFilter(k)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                         alertFilter === k
                           ? 'bg-blue-700 text-white shadow-xs'
@@ -680,7 +667,7 @@ export function AicteDashboard({
 
             {severities.length > 0 && (
               <div className="vs-card p-4">
-                <div className="text-xs font-bold text-[#172f29] mb-2">Anomaly Severity Breakdown</div>
+                <div className="text-xs font-bold text-[#172f29] mb-2">Severity</div>
                 <StackedRatioBar
                   segments={[
                     {
@@ -709,10 +696,10 @@ export function AicteDashboard({
             {findings.length > 0 && (
               <div className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                  Rule-Based Anomaly Findings ({findings.length})
+                  Scan findings ({findings.length})
                 </h3>
                 {findings.map((a) => (
-                  <div key={a.id} className="vs-card p-5 space-y-2.5">
+                  <div id={'finding-'+a.id} key={a.id} className="vs-card p-5 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-slate-900 text-xs">{a.institution_name}</span>
@@ -726,9 +713,9 @@ export function AicteDashboard({
                     </div>
                     <p className="text-xs text-slate-700">{a.reason}</p>
                     <div className="text-[11px] text-slate-600 bg-[#f5f8f5] border border-[#dee6e0] rounded-lg px-3 py-2">
-                      <strong>Recommended Investigation:</strong> {a.recommended_investigation}
+                      <strong>What to check ·</strong> {a.recommended_investigation}
                     </div>
-                    {roster === a.id && <StudentDirectory students={relatedStudents(a)} history={setHistoryStudent}
+                    {roster === a.id && <StudentDirectory revision={students} institutionId={a.institution_id} courseId={a.course_id??undefined} history={setHistoryStudent}
                       activeOnly={a.category === 'EXCESS_ENROLMENT'} />}
                     <ReviewActions item={a} ask={ask} refresh={loadAll} />
                   </div>
@@ -741,7 +728,7 @@ export function AicteDashboard({
             {filteredDuplicates.map(flag => {
               const scan = linked.get(flag.id);
               return (
-              <div key={flag.id} className="vs-card p-5 space-y-3">
+              <div key={flag.id} id={'flag:'+flag.id} className="vs-card p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-bold bg-blue-50 text-blue-900 px-2.5 py-1 rounded-lg">
@@ -790,84 +777,7 @@ export function AicteDashboard({
           </div>
         )}
 
-        {activeNav === 'reports' && (
-          <div className="space-y-5">
-            <div className="vs-card p-5 flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h2 className="text-base font-extrabold text-[#172f29]">Executive &amp; Regulatory Reports</h2>
-                <p className="text-xs text-slate-500">
-                  Choose a report below or download the full workbook.
-                </p>
-              </div>
-              <ActionButton
-                variant="navy"
-                size="md"
-                icon={<Download className="h-4 w-4" />}
-                onClick={() =>
-                  void downloadFile(
-                    '/analytics/reports/export?report_type=executive_bundle&format=xlsx',
-                    'vidya_setu_executive_bundle.xlsx'
-                  )
-                }
-              >
-                Download workbook (.xlsx)
-              </ActionButton>
-            </div>
-
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {(
-                [
-                  ['enrolment', 'Enrolment Report', 'All student enrolments with masked APAAR & course tags'],
-                  ['institution', 'Institution Report', 'Registered institutions, state distribution & approval status'],
-                  ['verification', 'Verification Report', 'APAAR verification & validation status summary'],
-                  ['compliance', 'Compliance Report', 'Approved intake vs actual & supernumerary utilization'],
-                  ['anomalies', 'Anomaly Findings Report', 'Explainable admission anomaly cases & review status'],
-                  ['quality_scores', 'Data Quality Report', 'Weighted data quality indicators & recommendations'],
-                ] as const
-              ).map(([type, title, desc]) => (
-                <div key={type} className="vs-card vs-card-hover p-5 flex flex-col justify-between gap-4">
-                  <div>
-                    <div className="h-12 w-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center mb-3 border border-blue-200/70">
-                      <FileSpreadsheet className="h-6 w-6" />
-                    </div>
-                    <h3 className="text-sm font-bold text-slate-900">{title}</h3>
-                    <p className="text-xs text-slate-500 mt-1 leading-relaxed">{desc}</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <ActionButton
-                      variant="primary"
-                      size="sm"
-                      className="w-full"
-                      icon={<Download className="h-3.5 w-3.5" />}
-                      onClick={() =>
-                        void downloadFile(
-                          `/analytics/reports/export?report_type=${type}&format=csv`,
-                          `vidya_setu_${type}_report.csv`
-                        )
-                      }
-                    >
-                      CSV
-                    </ActionButton>
-                    <ActionButton
-                      variant="secondary"
-                      size="sm"
-                      className="w-full"
-                      icon={<Download className="h-3.5 w-3.5" />}
-                      onClick={() =>
-                        void downloadFile(
-                          `/analytics/reports/export?report_type=${type}&format=xlsx`,
-                          `vidya_setu_${type}_report.xlsx`
-                        )
-                      }
-                    >
-                      Excel
-                    </ActionButton>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {activeNav === 'reports' && <ReportLibrary national/>}
 
         {activeNav === 'settings' && (
           <div className="space-y-5">
@@ -926,11 +836,11 @@ export function AicteDashboard({
                     {auditEvents.map((ev) => (
                       <tr key={ev.sequence_no}>
                         <td data-label="Seq" className="px-4 py-2.5 font-mono">#{ev.sequence_no}</td>
-                        <td data-label="Action" className="px-4 py-2.5 font-semibold text-slate-900">{ev.action}</td>
-                        <td data-label="Entity" className="px-4 py-2.5">{ev.entity_type} #{ev.entity_id}</td>
+                        <td data-label="Action" className="px-4 py-2.5 font-semibold text-slate-900">{ev.action.toLowerCase().replaceAll('_',' ').replace(/^./,s=>s.toUpperCase())}</td>
+                        <td data-label="Entity" className="px-4 py-2.5">{ev.entity_type.toLowerCase().replaceAll('_',' ')} #{ev.entity_id}</td>
                         <td data-label="Actor" className="px-4 py-2.5"><StatusBadge status={ev.actor_role} /></td>
                         <td data-label="Reason" className="px-4 py-2.5 text-slate-600">{ev.reason}</td>
-                        <td data-label="Hash" className="px-4 py-2.5 font-mono text-[11px] text-slate-500">{ev.event_hash.slice(0, 14)}...</td>
+                        <td data-label="Hash" className="px-4 py-2.5 font-mono text-[11px] text-slate-500" title={ev.event_hash}>{ev.event_hash.slice(0, 10)}…</td>
                       </tr>
                     ))}
                   </tbody>
@@ -940,6 +850,120 @@ export function AicteDashboard({
           </div>
         )}
       </div>
+      <FormModal
+        open={showNewInst}
+        onClose={() => {
+          clearInstDraft(INST_DEFAULTS);
+          setShowNewInst(false);
+        }}
+        onSubmit={handleRegisterInstitution}
+        eyebrow="National Registry"
+        title="Register new institution"
+        subtitle="Onboard an AICTE-approved institution and provision its primary administrator account."
+        icon={<Building2 size={20} />}
+        size="lg"
+        submitLabel={registeringInst ? 'Registering…' : 'Register institution'}
+        submitIcon={<CheckCircle2 className="h-4 w-4" />}
+        submitting={registeringInst}
+        isDirty={instDirty}
+        onReset={() => clearInstDraft(INST_DEFAULTS)}
+      >
+        <FormSection
+          title="Institution details"
+          description="Official AICTE approval identifiers and campus correspondence address."
+          columns={3}
+        >
+          <InputField
+            label="AICTE Code *"
+            value={instForm.aicte_code}
+            onChange={(v) => setInstForm({ ...instForm, aicte_code: v })}
+            required
+            placeholder="AICTE-DL-2026-004"
+          />
+          <InputField
+            label="Approval Reference *"
+            value={instForm.aicte_approval_ref}
+            onChange={(v) => setInstForm({ ...instForm, aicte_approval_ref: v })}
+            placeholder="F.No. Northern/2026/..."
+            required
+          />
+          <InputField
+            label="Type *"
+            value={instForm.institution_type}
+            onChange={(v) => setInstForm({ ...instForm, institution_type: v })}
+            required
+          />
+          <div className="vs-field-span-2">
+            <InputField
+              label="Institution Name *"
+              value={instForm.name}
+              onChange={(v) => setInstForm({ ...instForm, name: v })}
+              placeholder="Full registered name of the institution"
+              required
+            />
+          </div>
+          <InputField
+            label="State *"
+            value={instForm.state}
+            onChange={(v) => setInstForm({ ...instForm, state: v })}
+            required
+          />
+          <InputField
+            label="District *"
+            value={instForm.district}
+            onChange={(v) => setInstForm({ ...instForm, district: v })}
+            required
+          />
+          <InputField
+            label="Contact Email *"
+            type="email"
+            value={instForm.contact_email}
+            onChange={(v) => setInstForm({ ...instForm, contact_email: v })}
+            required
+          />
+          <InputField
+            label="Contact Phone *"
+            value={instForm.contact_phone}
+            onChange={(v) => setInstForm({ ...instForm, contact_phone: v })}
+            required
+          />
+          <div className="vs-field-span-full">
+            <InputField
+              label="Campus Address *"
+              value={instForm.address}
+              onChange={(v) => setInstForm({ ...instForm, address: v })}
+              required
+            />
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Administrator account"
+          description="Credentials for the institution's nodal officer. Passwords are never saved in browser drafts."
+          columns={3}
+        >
+          <InputField
+            required
+            label="Admin Login Email *"
+            type="email"
+            value={instForm.admin_email}
+            onChange={(v) => setInstForm({ ...instForm, admin_email: v })}
+          />
+          <InputField
+            label="Admin Full Name"
+            value={instForm.admin_name}
+            onChange={(v) => setInstForm({ ...instForm, admin_name: v })}
+          />
+          <InputField
+            required
+            label="Admin Password (Min 8) *"
+            type="password"
+            value={instForm.admin_password}
+            onChange={(v) => setInstForm({ ...instForm, admin_password: v })}
+          />
+        </FormSection>
+      </FormModal>
+
       {historyStudent && <StudentHistoryPanel student={historyStudent} onClose={()=>setHistoryStudent(null)}/>}
       {confirmation}
     </AppShell>

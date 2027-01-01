@@ -1,42 +1,24 @@
 """Course-level approved intake and supernumerary monitoring service."""
 
 from typing import Any
-from sqlalchemy import func, select
+from sqlalchemy import func, select, or_
 from sqlalchemy.orm import Session
 from app.models.institution import Course, Institution
 from app.models.student import Enrolment
 
 
-def compute_course_intake_status(db: Session, course: Course) -> dict[str, Any]:
-    """Compute approved intake vs actual active enrolment including supernumerary seats."""
-    active_rows = db.execute(
-        select(
-            Enrolment.is_supernumerary,
-            Enrolment.is_nri,
-            Enrolment.is_oci,
-            Enrolment.is_foreign_national,
-            func.count(Enrolment.id),
-        )
-        .where(
-            Enrolment.course_id == course.id,
-            Enrolment.enrolment_status == "ACTIVE",
-        )
-        .group_by(
-            Enrolment.is_supernumerary,
-            Enrolment.is_nri,
-            Enrolment.is_oci,
-            Enrolment.is_foreign_national,
-        )
-    ).all()
+def totals(db, *filters):
+    extra = or_(Enrolment.is_supernumerary, Enrolment.is_nri, Enrolment.is_oci, Enrolment.is_foreign_national)
+    rows = db.execute(select(Enrolment.course_id,func.count(),func.count().filter(extra))
+                      .where(Enrolment.enrolment_status == "ACTIVE", *filters)
+                      .group_by(Enrolment.course_id))
+    return {cid:(n-additional, additional) for cid,n,additional in rows}
 
-    regular_enrolment = 0
-    supernumerary_enrolment = 0
-    for is_sup, is_nri, is_oci, is_fn, cnt in active_rows:
-        if is_sup or is_nri or is_oci or is_fn:
-            supernumerary_enrolment += cnt
-        else:
-            regular_enrolment += cnt
 
+def compute_course_intake_status(db: Session, course: Course, counts=None) -> dict[str, Any]:
+    if counts is None:
+        counts = totals(db, Enrolment.course_id == course.id)
+    regular_enrolment, supernumerary_enrolment = counts.get(course.id, (0,0))
     actual_enrolment = regular_enrolment + supernumerary_enrolment
     total_permitted_seats = course.approved_intake + course.permitted_supernumerary
     regular_excess = max(0, regular_enrolment - course.approved_intake)
@@ -82,7 +64,8 @@ def get_institution_intake_summary(db: Session, institution_id: int) -> list[dic
         .where(Course.institution_id == institution_id)
         .order_by(Course.academic_year.desc(), Course.course_name.asc())
     ).scalars().all()
-    return [compute_course_intake_status(db, c) for c in courses]
+    counts = totals(db, Enrolment.institution_id == institution_id)
+    return [compute_course_intake_status(db, c, counts) for c in courses]
 
 
 def get_national_intake_compliance(db: Session) -> list[dict[str, Any]]:
@@ -93,9 +76,10 @@ def get_national_intake_compliance(db: Session) -> list[dict[str, Any]]:
         .where(Institution.approval_status != "REMOVED")
         .order_by(Institution.name.asc(), Course.course_name.asc())
     ).all()
+    counts = totals(db)
     summary = []
     for course, inst in rows:
-        item = compute_course_intake_status(db, course)
+        item = compute_course_intake_status(db, course, counts)
         item["institution_name"] = inst.name
         item["aicte_code"] = inst.aicte_code
         item["state"] = inst.state

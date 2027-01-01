@@ -9,7 +9,7 @@ from app.core.security import hash_apaar_id, mask_apaar_id
 from app.models.institution import Course, Institution
 from app.models.student import Enrolment, StudentIdentity
 from app.models.user import User
-from app.services.apaar_validation import run_provider_verification, validate_apaar_format
+from app.services.apaar_validation import validate_apaar_format
 from app.services.admissions import admission_changed, study_year
 from app.services.audit_service import record_audit_event
 from app.services.duplicate_service import detect_and_flag_duplicates
@@ -31,7 +31,7 @@ class EnrolmentOutcome:
     duplicate_flags_created: int
     intake_warning: bool
     intake_summary: dict[str, Any]
-    verification_message: str
+    activation_email: str
 
 
 def serialize_enrolment(enrolment: Enrolment, identity: StudentIdentity, institution: Institution, course: Course) -> dict[str, Any]:
@@ -44,8 +44,6 @@ def serialize_enrolment(enrolment: Enrolment, identity: StudentIdentity, institu
         "canonical_name": identity.full_name,
         "dob": enrolment.submitted_dob.isoformat(),
         "gender": identity.gender,
-        "apaar_verification_status": identity.apaar_verification_status,
-        "verification_source": identity.verification_source,
         "institution_id": institution.id,
         "institution_name": institution.name,
         "aicte_code": institution.aicte_code,
@@ -96,8 +94,9 @@ def create_enrolment_record(
     is_oci: bool,
     is_foreign_national: bool,
     batch_id: int | None = None,
+    email: str | None = None,
 ) -> EnrolmentOutcome:
-    """Validate, verify, check duplicates/intake, store enrolment, and log audit event."""
+    """Validate, check duplicates/intake, store enrolment, and log audit event."""
     if institution.approval_status == "SUSPENDED":
         raise EnrolmentValidationError(
             "Institution access is currently SUSPENDED by AICTE.", code="INSTITUTION_SUSPENDED"
@@ -125,11 +124,12 @@ def create_enrolment_record(
             dob=dob,
             gender=gender,
             contact_info=contact_info,
-            apaar_verification_status="PENDING_VERIFICATION",
-            verification_source="UNVERIFIED",
         )
         db.add(identity)
         db.flush()
+
+    from app.routers.accounts import provision
+    new_user = provision(db, identity)
 
     # Reject exact duplicate submission for the same student, institution, course, and academic year
     exact_existing = db.execute(
@@ -175,8 +175,6 @@ def create_enrolment_record(
     db.add(enrolment)
     db.flush()
 
-    # Level 3 & 4 provider verification
-    ver_result = run_provider_verification(db, identity, full_name.strip(), dob)
 
     # Level 2 & Cross-institution duplicate detection
     flags = detect_and_flag_duplicates(
@@ -192,10 +190,7 @@ def create_enrolment_record(
     intake_warning = enrolment.enrolment_status == "ACTIVE" and intake_summary["potential_excess"] > 0
 
     notes: list[str] = []
-    if ver_result.recommended_status == "MISMATCH_FLAGGED":
-        enrolment.validation_status = "FLAGGED_MISMATCH"
-        notes.append(ver_result.message)
-    elif flags:
+    if flags:
         enrolment.validation_status = "WARNING_DUPLICATE"
         notes.append(f"{len(flags)} duplicate/consistency flag(s) generated for regulatory review.")
     elif intake_warning:
@@ -227,11 +222,28 @@ def create_enrolment_record(
     )
     db.flush()
 
+    mail_status = "existing" if not new_user else "manual"
+    if new_user and email and enrolment.enrolment_status in ("ACTIVE", "COMPLETED"):
+        from app.core.config import get_settings
+        from app.models.workflows import ActivationMail
+        from sqlalchemy.exc import IntegrityError
+
+        address = email.lower()
+        if address.endswith("@activation.invalid") or db.scalar(select(User.id).where(User.email == address)):
+            raise EnrolmentValidationError("Choose a different student email address.", code="EMAIL_UNAVAILABLE")
+        new_user.email = address
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            raise EnrolmentValidationError("Choose a different student email address.", code="EMAIL_UNAVAILABLE") from exc
+        db.add(ActivationMail(user_id=new_user.id, enrolment_id=enrolment.id))
+        mail_status = "queued" if get_settings().mail_ready else "awaiting_setup"
+
     return EnrolmentOutcome(
         enrolment=enrolment,
         identity=identity,
         duplicate_flags_created=len(flags),
         intake_warning=intake_warning,
         intake_summary=intake_summary,
-        verification_message=ver_result.message,
+        activation_email=mail_status,
     )

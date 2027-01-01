@@ -4,6 +4,7 @@ from datetime import date, datetime, timezone
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
+from app.core.vault import ProtectedID
 
 
 def utc_now() -> datetime:
@@ -16,7 +17,7 @@ class StudentIdentity(Base):
     __tablename__ = "student_identities"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    apaar_id: Mapped[str] = mapped_column(String(12), unique=True, index=True, nullable=False)
+    apaar_id: Mapped[str] = mapped_column(ProtectedID(), unique=True, index=True, nullable=False)
     apaar_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     masked_apaar: Mapped[str] = mapped_column(String(16), nullable=False)
     full_name: Mapped[str] = mapped_column(String(200), nullable=False)
@@ -24,8 +25,8 @@ class StudentIdentity(Base):
     gender: Mapped[str | None] = mapped_column(String(24), nullable=True)
     contact_info: Mapped[str | None] = mapped_column(String(100), nullable=True)
     apaar_verification_status: Mapped[str] = mapped_column(
-        String(40), default="PENDING_VERIFICATION", index=True, nullable=False
-    )  # PENDING_VERIFICATION, VERIFIED_OFFICIAL, MISMATCH_FLAGGED
+        String(40), default="UNUSED", index=True, nullable=False
+    )  # Legacy non-null columns retained for existing databases.
     verification_source: Mapped[str] = mapped_column(
         String(64), default="UNVERIFIED", nullable=False
     )
@@ -36,9 +37,6 @@ class StudentIdentity(Base):
     )
 
     enrolments = relationship("Enrolment", back_populates="student_identity")
-    verification_logs = relationship(
-        "VerificationLog", back_populates="student_identity", cascade="all, delete-orphan"
-    )
 
 
 class Enrolment(Base):
@@ -89,6 +87,7 @@ class Enrolment(Base):
 
     student_identity = relationship("StudentIdentity", back_populates="enrolments")
     institution = relationship("Institution", back_populates="enrolments")
+    progress = relationship("Progress", uselist=False, lazy="selectin")
     course = relationship("Course", back_populates="enrolments")
 
 
@@ -125,21 +124,3 @@ class DuplicateFlag(Base):
 
     primary_enrolment = relationship("Enrolment", foreign_keys=[primary_enrolment_id])
     conflicting_enrolment = relationship("Enrolment", foreign_keys=[conflicting_enrolment_id])
-
-
-class VerificationLog(Base):
-    """Audit trail of Level 3 APAAR verification attempts across providers."""
-
-    __tablename__ = "verification_logs"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    student_identity_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("student_identities.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    provider_name: Mapped[str] = mapped_column(String(64), nullable=False)
-    is_mock: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    outcome: Mapped[str] = mapped_column(String(48), nullable=False)
-    details_json: Mapped[str] = mapped_column(Text, nullable=False)
-    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
-
-    student_identity = relationship("StudentIdentity", back_populates="verification_logs")

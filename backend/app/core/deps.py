@@ -36,6 +36,10 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User account is inactive or does not exist.",
         )
+    from app.models.workflows import Access
+    access = db.get(Access, user.id)
+    if payload.get("version", 0) != (access.version if access else 0):
+        raise HTTPException(401, "Please sign in again.")
     ensure_access(user)
     return user
 

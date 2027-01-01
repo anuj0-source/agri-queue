@@ -1,0 +1,25 @@
+.workflow { color:var(--ink); font-size:14px; overflow-wrap:anywhere; }
+.workflow.vs-card { padding:clamp(16px,2vw,24px); }
+.workflow h2 { font-size:19px; font-weight:650; }
+.workflow summary { cursor:pointer; font-weight:620; }
+.workflow summary small { display:inline-block; background:#edf5f1; color:var(--pine); font-weight:600; padding:3px 8px; border-radius:6px; text-transform:capitalize; }
+.workflow > * + *, .workflow form { margin-top:14px; }
+.workflow p { max-width:76ch; color:var(--muted); line-height:1.6; }
+.workflow p[role=alert] {color:#ad342b}
+.workflow form { display:grid; max-width:600px; gap:14px; justify-items:start; }
+.workflow label { display:block; width:100%; font-weight:560; }
+.workflow :is(input:not([type=checkbox]),textarea,select), .record-fields :is(input,select) {
+ display:block; width:100%; max-width:600px; min-width:0; font-size:14px; font-weight:400;
+ padding:10px 12px; background:white; border:1px solid #cfdbd5; border-radius:8px; margin-top:4px;
+}
+.workflow textarea { min-height:90px; }
+.secret-box,.thread-entry { background:#f3f7f5; padding:14px; border-radius:10px; font-size:14px; overflow-wrap:anywhere; }
+.secret-box code { display:block; margin-block:10px; user-select:all; font-weight:600; }
+.thread-entry p { color:var(--ink); white-space:pre-wrap; margin:6px 0; }
+.record-fields { display:grid; gap:12px; width:100%; grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr)); }
+.record-fields label { min-width:0; font-size:13px; font-weight:550; }
+.notice-link { color:var(--pine); font-size:12px; font-weight:600; margin-top:6px; }
+.notice-more {padding:10px; width:100%; color:var(--pine); font-weight:600;}
+
+.workflow form.invitation-form {display:flex;align-items:center;gap:8px;flex:1 1 340px;min-width:0;margin:0}
+.workflow .invitation-form input[type=email] {margin:0;min-width:0}

@@ -60,3 +60,21 @@
   .bar-label span {white-space:normal}
   .bar-label small {display:block;margin-left:0}
 }
+
+.college-context {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;overflow-wrap:anywhere}
+.college-context h2 {font:540 23px/1.25 var(--font-serif);letter-spacing:-.025em;color:var(--pine)}
+.college-context small,.college-name small,.college-count {display:block;font-size:13px;color:var(--muted)}
+.college-context small,.college-name small {margin-top:4px}
+.college-choice {display:flex;align-items:center;gap:16px;text-align:left;width:100%;padding:19px 22px;color:var(--ink)}
+.college-choice + .college-choice {border-top:1px solid var(--hair)}
+.college-choice:is(:hover,:focus-visible) {background:#f5f7ef}
+.college-icon {display:grid;place-items:center;border-radius:50%;width:38px;height:38px;background:#e6efe8;color:var(--pine);flex:none}
+.college-name {flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px}
+.college-name strong {font-weight:620}
+.college-choice>svg {flex:none;color:var(--pine)}
+@media(max-width:720px){
+  .college-choice {display:grid;grid-template-columns:minmax(0,1fr) 18px;gap:6px;padding:16px}
+  .college-icon {display:none}
+  .college-choice>svg {grid-column:2;grid-row:1}
+  .college-choice>span {grid-column:1;justify-self:start}
+}

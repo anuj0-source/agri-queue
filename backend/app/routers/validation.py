@@ -8,34 +8,16 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import require_roles
 from app.core.responses import ok_response
-from app.integrations.apaar_provider import describe_apaar_provider
 from app.models.institution import Course, Institution
-from app.models.student import DuplicateFlag, Enrolment, StudentIdentity, VerificationLog
+from app.models.student import DuplicateFlag, Enrolment, StudentIdentity
 from app.models.user import User
 from app.models.audit import AuditEvent
 from app.services.admissions import notify
 from app.schemas.student import ApaarFormatRequest, DuplicateResolutionRequest
-from app.services.apaar_validation import run_provider_verification, validate_apaar_format
+from app.services.apaar_validation import validate_apaar_format
 from app.services.audit_service import record_audit_event
 
 router = APIRouter(prefix="/validation", tags=["APAAR Validation & Duplicates"])
-
-
-@router.get("/apaar/provider-status")
-def get_apaar_provider_status(
-    _: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
-):
-    """Report sanitized APAAR/ABC verification gateway configuration status."""
-    settings = get_settings()
-    return ok_response(
-        describe_apaar_provider(
-            mode=settings.APAAR_PROVIDER_MODE,
-            base_url=settings.APAAR_API_BASE_URL,
-            api_key=settings.APAAR_API_KEY,
-            verify_path=settings.APAAR_API_VERIFY_PATH,
-            client_id=settings.APAAR_API_CLIENT_ID,
-        )
-    )
 
 
 @router.post("/apaar/check-format")
@@ -47,154 +29,6 @@ def check_apaar_format(payload: ApaarFormatRequest):
             "is_valid": res.is_valid,
             "error_message": res.error_message,
             "authenticity_disclaimer": res.authenticity_disclaimer,
-        }
-    )
-
-
-@router.post("/apaar/verify/{student_identity_id}")
-def verify_student_apaar(
-    student_identity_id: int,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
-    db: Session = Depends(get_db),
-):
-    identity = db.get(StudentIdentity, student_identity_id)
-    if not identity:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student identity not found.")
-
-    if current_user.role == "INSTITUTION_ADMIN":
-        owns = db.execute(
-            select(Enrolment.id).where(
-                Enrolment.student_identity_id == identity.id,
-                Enrolment.institution_id == current_user.institution_id,
-            )
-        ).first()
-        if not owns:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Cannot trigger verification for students outside your institution.",
-            )
-
-    res = run_provider_verification(db, identity, identity.full_name, identity.dob)
-    db.commit()
-    return ok_response(
-        {
-            "student_identity_id": identity.id,
-            "masked_apaar": identity.masked_apaar,
-            "apaar_verification_status": identity.apaar_verification_status,
-            "verification_source": identity.verification_source,
-            "verified_at": identity.verified_at.isoformat() if identity.verified_at else None,
-            "provider_name": res.provider_name,
-            "is_mock": res.is_mock,
-            "outcome": res.outcome,
-            "message": res.message,
-        }
-    )
-
-
-@router.get("/apaar/history/{student_identity_id}")
-def get_apaar_verification_history(
-    student_identity_id: int,
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN", "STUDENT")),
-    db: Session = Depends(get_db),
-):
-    identity = db.get(StudentIdentity, student_identity_id)
-    if not identity:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student identity not found.")
-
-    if current_user.role == "STUDENT" and current_user.student_identity_id != identity.id:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
-    if current_user.role == "INSTITUTION_ADMIN":
-        owns = db.execute(
-            select(Enrolment.id).where(
-                Enrolment.student_identity_id == identity.id,
-                Enrolment.institution_id == current_user.institution_id,
-            )
-        ).first()
-        if not owns:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
-
-    logs = db.execute(
-        select(VerificationLog)
-        .where(VerificationLog.student_identity_id == identity.id)
-        .order_by(VerificationLog.attempted_at.desc())
-    ).scalars().all()
-
-    return ok_response(
-        {
-            "student_identity_id": identity.id,
-            "masked_apaar": identity.masked_apaar,
-            "current_status": identity.apaar_verification_status,
-            "verification_source": identity.verification_source,
-            "attempts": [
-                {
-                    "id": log.id,
-                    "provider_name": log.provider_name,
-                    "is_mock": log.is_mock,
-                    "outcome": log.outcome,
-                    "details": json.loads(log.details_json),
-                    "attempted_at": log.attempted_at.isoformat(),
-                }
-                for log in logs
-            ],
-        }
-    )
-
-
-@router.post("/apaar/verify-pending")
-def batch_verify_pending_apaar(
-    institution_id: int | None = Query(default=None),
-    current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
-    db: Session = Depends(get_db),
-):
-    """Retry Level 3 & 4 verification for all PENDING_VERIFICATION identities in scope."""
-    stmt = (
-        select(StudentIdentity)
-        .join(Enrolment, Enrolment.student_identity_id == StudentIdentity.id)
-        .where(StudentIdentity.apaar_verification_status == "PENDING_VERIFICATION")
-        .distinct()
-    )
-    if current_user.role == "INSTITUTION_ADMIN":
-        stmt = stmt.where(Enrolment.institution_id == current_user.institution_id)
-    elif institution_id:
-        stmt = stmt.where(Enrolment.institution_id == institution_id)
-
-    identities = db.execute(stmt).scalars().all()
-    attempted = 0
-    verified_official = 0
-    mismatch_flagged = 0
-    still_pending = 0
-    for ident in identities:
-        res = run_provider_verification(db, ident, ident.full_name, ident.dob)
-        attempted += 1
-        if res.recommended_status == "VERIFIED_OFFICIAL":
-            verified_official += 1
-        elif res.recommended_status == "MISMATCH_FLAGGED":
-            mismatch_flagged += 1
-        else:
-            still_pending += 1
-
-    record_audit_event(
-        db,
-        actor_user_id=current_user.id,
-        actor_role=current_user.role,
-        entity_type="APAAR_BATCH_VERIFICATION",
-        entity_id=str(institution_id or current_user.institution_id or "NATIONAL"),
-        action="BATCH_APAAR_VERIFICATION_RETRIED",
-        reason=f"Retried APAAR verification for {attempted} pending identities.",
-        new_value={
-            "attempted": attempted,
-            "verified_official": verified_official,
-            "still_pending": still_pending,
-            "mismatch_flagged": mismatch_flagged,
-        },
-    )
-    db.commit()
-    return ok_response(
-        {
-            "attempted": attempted,
-            "verified_official": verified_official,
-            "still_pending": still_pending,
-            "mismatch_flagged": mismatch_flagged,
         }
     )
 
@@ -241,7 +75,7 @@ def refer_duplicate(flag_id: int, actor: User = Depends(require_roles("INSTITUTI
                            entity_type="DUPLICATE_FLAG", entity_id=flag.id,
                            action="REFERRED_TO_AICTE", reason="Institution requested regulatory review")
         notify(db, "REFERRAL", f"{local.institution.name} requested review of flag #{flag.id} "
-               f"for APAAR {flag.masked_apaar}.")
+               f"for APAAR {flag.masked_apaar}.",target=f"flag:{flag.id}")
         notify(db, "SYNC", "", institution=actor.institution_id)
         db.commit()
     return ok_response({"id": flag.id, "referred": True})
@@ -324,11 +158,13 @@ def resolve_duplicate_flag(
         Enrolment.id.in_([flag.primary_enrolment_id, flag.conflicting_enrolment_id])
     ).distinct()).all()
     for institution in institutions:
-        if payload.request_clarification:
-            notify(db, "CLARIFICATION", f"Flag #{flag.id} · APAAR {flag.masked_apaar} · {notes}", institution=institution)
+        from app.routers.workflows import request_case
+        if payload.request_clarification or flag.investigation_status == "CONFIRMED_DUPLICATE":
+            request_case(db,current_user,"FLAG",flag.id,institution,f"Flag #{flag.id} · APAAR {flag.masked_apaar}",
+                         notes if payload.request_clarification else "Duplicate confirmed. Review your admission, correct it if needed and report the outcome.")
         else:
             notify(db, "FLAG_DECISION", f"Flag #{flag.id} · APAAR {flag.masked_apaar} · "
-                   f"{flag.investigation_status.replace('_', ' ').lower()}", institution=institution)
+                   f"{flag.investigation_status.replace('_', ' ').lower()}", institution=institution,target=f"flag:{flag.id}")
 
     record_audit_event(
         db,

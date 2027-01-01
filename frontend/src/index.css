@@ -34,7 +34,7 @@
   --radius-xl: 9px;
   --radius-2xl: 12px;
 }
-:root {--ink: #172f29; --muted:#60726c; --pine:#105b4d; --hair:#e0e7e2; --paper:#f6f8f6}
+:root {--ink: #172f29; --muted:#60726c; --pine:#105b4d; --hair:#dfe3d9; --paper:#f8f8f3}
 body {font-family:var(--font-sans); color:var(--ink); background:var(--paper); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums}
 button:not(:disabled),select {cursor:pointer}
 button:disabled {cursor:default; opacity:.55}

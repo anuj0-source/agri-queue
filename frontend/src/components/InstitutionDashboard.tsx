@@ -1,8 +1,14 @@
+import { Invitations } from './Invitations';
+import { useToastBridge } from './toastStore';
+import { FormModal, FormSection } from './FormModal';
+import { useLocalState, usePersistedDraft, useSessionState } from './usePersistedDraft';
+import { ReportLibrary } from './ReportLibrary';
+import { Progression } from './Workflows';
 import { InputField } from './InputField';
 import { StudentDirectory } from './StudentDirectory';
 import { Overview } from './Overview';
-import { listAll } from '../api/client';
-import { useEffect, useState, type FormEvent } from 'react';
+
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
 
   BarChart3,
@@ -19,6 +25,7 @@ import {
   Settings2,
   ShieldAlert,
   Upload,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -43,6 +50,57 @@ import { StatusBadge } from './StatusBadge';
 import { StudentHistoryPanel } from './StudentHistoryPanel';
 
 type InstNav = 'dashboard' | 'students' | 'uploads' | 'courses' | 'warnings' | 'reports' | 'profile';
+type InstModal = 'add-student' | 'edit-student' | 'add-course' | 'edit-intake' | 'edit-profile' | null;
+
+type EditStudentDraft = {
+  enrolment_id: number;
+  masked_apaar: string;
+  academic_year: string;
+  full_name: string;
+  dob: string;
+  institution_student_id: string;
+  gender: string;
+  course_id: string;
+  current_semester: string;
+  enrolment_status: EnrolmentRecord['enrolment_status'];
+  admission_category: string;
+  seat_category: string;
+  reason: string;
+};
+
+type EditIntakeDraft = {
+  course_id: number;
+  course_label: string;
+  academic_year: string;
+  actual_enrolment: number;
+  approved_intake: string;
+  permitted_supernumerary: string;
+};
+
+const EMPTY_EDIT_STUDENT: EditStudentDraft = {
+  enrolment_id: 0,
+  masked_apaar: '',
+  academic_year: '',
+  full_name: '',
+  dob: '',
+  institution_student_id: '',
+  gender: '',
+  course_id: '',
+  current_semester: '1',
+  enrolment_status: 'ACTIVE',
+  admission_category: 'GENERAL',
+  seat_category: 'REGULAR',
+  reason: '',
+};
+
+const EMPTY_EDIT_INTAKE: EditIntakeDraft = {
+  course_id: 0,
+  course_label: '',
+  academic_year: '',
+  actual_enrolment: 0,
+  approved_intake: '60',
+  permitted_supernumerary: '6',
+};
 
 export function InstitutionDashboard({
   user,
@@ -52,8 +110,12 @@ export function InstitutionDashboard({
   onLogout: () => void;
 }) {
   const institutionId = user.institution_id!;
+  const storageScope = `vs:inst:${user.id}:${institutionId}`;
   const { ask, confirmation } = useConfirmation();
-  const [activeNav, setActiveNav] = useState<InstNav>('dashboard');
+  const [activeNav, setActiveNav] = useSessionState<InstNav>(`${storageScope}:nav`, 'dashboard');
+  const [activeModal, setActiveModal] = useSessionState<InstModal>(`${storageScope}:modal`, null);
+  const [submittingModal, setSubmittingModal] = useState(false);
+
   const [institution, setInstitution] = useState<Institution | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
   const [intakeSummary, setIntakeSummary] = useState<IntakeSummary[]>([]);
@@ -68,51 +130,100 @@ export function InstitutionDashboard({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  useToastBridge(error, setError, 'error');
+  useToastBridge(message, setMessage, 'success');
 
-  const [showAddStudent, setShowAddStudent] = useState(false);
   const [formatFeedback, setFormatFeedback] = useState<string | null>(null);
-  const [stuForm, setStuForm] = useState(() => ({
+  const [todayIso] = useState(() => new Date().toLocaleDateString('en-CA'));
+  const defaultCourseId = courses[0] ? String(courses[0].id) : '';
+  const stuDefaults = useMemo(() => ({
     apaar_id: '',
+    email: '',
     full_name: '',
     dob: '',
-    gender: null,
-    course_id: '',
+    gender: null as string | null,
+    course_id: defaultCourseId,
     institution_student_id: '',
-    admission_date: new Date().toLocaleDateString('en-CA'),
+    admission_date: todayIso,
     admission_category: 'GENERAL',
     seat_category: 'REGULAR',
     is_supernumerary: false,
     is_nri: false,
     is_oci: false,
     is_foreign_national: false,
-  }));
+  }), [defaultCourseId, todayIso]);
 
-  const [editIntake, setEditIntake] = useState<number | null>(null);
-  const [editingStudent, setEditingStudent] = useState<EnrolmentRecord | null>(null);
-  const [semester, setSemester] = useState('1');
-  const [editStatus, setEditStatus] = useState<EnrolmentRecord['enrolment_status']>('WITHDRAWN');
-  const [editReason, setEditReason] = useState('');
+  const {
+    value: stuForm,
+    setValue: setStuForm,
+    isDirty: stuDirty,
+    clearDraft: clearStuDraft,
+  } = usePersistedDraft(`${storageScope}:draft:add-student`, stuDefaults, {
+    ignoreDirtyKeys: ['course_id', 'admission_date'],
+  });
+
+  const [editBaseline, setEditBaseline] = useLocalState<EditStudentDraft>(
+    `${storageScope}:base:edit-student`,
+    EMPTY_EDIT_STUDENT
+  );
+  const {
+    value: editDraft,
+    setValue: setEditDraft,
+    isDirty: editStudentDirty,
+    clearDraft: clearEditStudentDraft,
+  } = usePersistedDraft(`${storageScope}:draft:edit-student`, editBaseline, {
+    ignoreDirtyKeys: ['enrolment_id', 'masked_apaar', 'academic_year'],
+  });
+
+  const [intakeBaseline, setIntakeBaseline] = useLocalState<EditIntakeDraft>(
+    `${storageScope}:base:edit-intake`,
+    EMPTY_EDIT_INTAKE
+  );
+  const {
+    value: intakeDraft,
+    setValue: setIntakeDraft,
+    isDirty: intakeDirty,
+    clearDraft: clearIntakeDraft,
+  } = usePersistedDraft(`${storageScope}:draft:edit-intake`, intakeBaseline, {
+    ignoreDirtyKeys: ['course_id', 'course_label', 'academic_year', 'actual_enrolment'],
+  });
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadResult, setUploadResult] = useState<BulkUploadResult | null>(null);
 
-  const [courseForm, setCourseForm] = useState(() => ({
+  const [defaultAcademicYear] = useState(
+    () => String(new Date().getFullYear()) + '-' + String(new Date().getFullYear() + 1).slice(-2)
+  );
+  const courseDefaults = useMemo(() => ({
     course_name: 'B.Tech',
     branch: '',
     degree_level: 'UG',
-    academic_year: String(new Date().getFullYear()) + '-' + String(new Date().getFullYear()+1).slice(-2),
+    academic_year: defaultAcademicYear,
     approved_intake: '60',
     permitted_supernumerary: '6',
     approval_conditions: '',
-  }));
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [profileForm, setProfileForm] = useState({
-    contact_email: '',
-    contact_phone: '',
-    address: '',
-  });
+  }), [defaultAcademicYear]);
+  const {
+    value: courseForm,
+    setValue: setCourseForm,
+    isDirty: courseDirty,
+    clearDraft: clearCourseDraft,
+  } = usePersistedDraft(`${storageScope}:draft:add-course`, courseDefaults);
+
+  const profileDefaults = useMemo(() => ({
+    contact_email: institution?.contact_email ?? '',
+    contact_phone: institution?.contact_phone ?? '',
+    address: institution?.address ?? '',
+  }), [institution]);
+  const {
+    value: profileForm,
+    setValue: setProfileForm,
+    isDirty: profileDirty,
+    hasStoredDraft: hasProfileDraft,
+    clearDraft: clearProfileDraft,
+  } = usePersistedDraft(`${storageScope}:draft:edit-profile`, profileDefaults);
 
   async function loadAll() {
     setLoading(true);
@@ -123,17 +234,19 @@ export function InstitutionDashboard({
         apiRequest<Course[]>(`/institutions/${institutionId}/courses`),
         apiRequest<IntakeSummary[]>(`/institutions/${institutionId}/intake-summary`),
         apiRequest<QualityScoreData>(`/institutions/${institutionId}/quality-score`),
-        listAll<EnrolmentRecord>('/enrolments'),
+        apiRequest<EnrolmentRecord[]>('/enrolments?dashboard=true'),
         apiRequest<BulkBatchItem[]>('/enrolments/batches'),
         apiRequest<DuplicateFlag[]>('/validation/duplicates'),
         apiRequest<CorrectionItem[]>('/enrolments/corrections'),
       ]);
       setInstitution(instRes.data);
-      if (!editingProfile) setProfileForm({
-        contact_email: instRes.data.contact_email,
-        contact_phone: instRes.data.contact_phone,
-        address: instRes.data.address,
-      });
+      if (!hasProfileDraft && activeModal !== 'edit-profile') {
+        setProfileForm({
+          contact_email: instRes.data.contact_email,
+          contact_phone: instRes.data.contact_phone,
+          address: instRes.data.address,
+        });
+      }
       setCourses(crsRes.data);
       setIntakeSummary(intRes.data);
       setQualityScore(qualRes.data);
@@ -141,8 +254,12 @@ export function InstitutionDashboard({
       setBatches(batRes.data);
       setDuplicates(dupRes.data);
       setCorrections(corrRes.data);
-      if (crsRes.data.length > 0 && !stuForm.course_id) {
-        setStuForm((prev) => ({ ...prev, course_id: String(crsRes.data[0].id) }));
+      if (crsRes.data.length > 0) {
+        setStuForm((prev) =>
+          prev.course_id && crsRes.data.some((c) => String(c.id) === prev.course_id)
+            ? prev
+            : { ...prev, course_id: String(crsRes.data[0].id) }
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load institution dashboard.');
@@ -158,7 +275,7 @@ export function InstitutionDashboard({
       apiRequest<Course[]>(`/institutions/${institutionId}/courses`),
       apiRequest<IntakeSummary[]>(`/institutions/${institutionId}/intake-summary`),
       apiRequest<QualityScoreData>(`/institutions/${institutionId}/quality-score`),
-      listAll<EnrolmentRecord>('/enrolments'),
+      apiRequest<EnrolmentRecord[]>('/enrolments?dashboard=true'),
       apiRequest<BulkBatchItem[]>('/enrolments/batches'),
       apiRequest<DuplicateFlag[]>('/validation/duplicates'),
       apiRequest<CorrectionItem[]>('/enrolments/corrections'),
@@ -166,11 +283,13 @@ export function InstitutionDashboard({
       .then(([instRes, crsRes, intRes, qualRes, stuRes, batRes, dupRes, corrRes]) => {
         if (cancelled) return;
         setInstitution(instRes.data);
-        setProfileForm({
-          contact_email: instRes.data.contact_email,
-          contact_phone: instRes.data.contact_phone,
-          address: instRes.data.address,
-        });
+        if (!hasProfileDraft) {
+          setProfileForm({
+            contact_email: instRes.data.contact_email,
+            contact_phone: instRes.data.contact_phone,
+            address: instRes.data.address,
+          });
+        }
         setCourses(crsRes.data);
         setIntakeSummary(intRes.data);
         setQualityScore(qualRes.data);
@@ -180,7 +299,9 @@ export function InstitutionDashboard({
         setCorrections(corrRes.data);
         if (crsRes.data.length > 0) {
           setStuForm((prev) =>
-            prev.course_id ? prev : { ...prev, course_id: String(crsRes.data[0].id) }
+            prev.course_id && crsRes.data.some((c) => String(c.id) === prev.course_id)
+              ? prev
+              : { ...prev, course_id: String(crsRes.data[0].id) }
           );
         }
       })
@@ -195,7 +316,15 @@ export function InstitutionDashboard({
     return () => {
       cancelled = true;
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [institutionId]);
+
+  useEffect(() => {
+    if (activeModal === 'add-student' && stuForm.apaar_id && !formatFeedback) {
+      void checkApaarFormat(stuForm.apaar_id);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeModal]);
 
   async function checkApaarFormat(val: string) {
     if (!val.trim()) {
@@ -221,11 +350,12 @@ export function InstitutionDashboard({
     e.preventDefault();
     setError(null);
     setMessage(null);
+    setSubmittingModal(true);
     try {
       const res = await apiRequest<{
+        activation_email: 'queued' | 'awaiting_setup' | 'existing' | 'manual';
         duplicate_flags_created: number;
         intake_warning: boolean;
-        enrolment: Pick<EnrolmentRecord, 'apaar_verification_status'>;
       }>('/enrolments', {
         method: 'POST',
         body: JSON.stringify({
@@ -235,35 +365,81 @@ export function InstitutionDashboard({
           academic_year: courses.find(c => c.id === Number(stuForm.course_id))?.academic_year,
         }),
       });
-      setShowAddStudent(false);
-      setStuForm({ ...stuForm, apaar_id: '', full_name: '', dob: '', institution_student_id: '' });
+      const selectedCourse = stuForm.course_id || defaultCourseId;
+      clearStuDraft({ ...stuDefaults, course_id: selectedCourse });
       setFormatFeedback(null);
+      setActiveModal(null);
       setMessage(
-        `Student saved. ${
+        `Student saved. ${{
+          queued: 'Activation email queued for delivery.',
+          awaiting_setup: 'Activation email is waiting for the administrator to configure outgoing mail.',
+          existing: 'The existing student account is unchanged.',
+          manual: 'No activation email was queued.',
+        }[res.data.activation_email]} ${
           res.data.duplicate_flags_created > 0 ? `${res.data.duplicate_flags_created} duplicate flag(s) raised. ` : ''
-        }${res.data.intake_warning ? 'Intake excess warning triggered. ' : ''}${res.data.enrolment.apaar_verification_status === 'MISMATCH_FLAGGED' ? 'APAAR details need review.' : ''}`.trim()
+        }${res.data.intake_warning ? 'Intake excess warning triggered. ' : ''}`.trim()
       );
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to add student.');
+    } finally {
+      setSubmittingModal(false);
     }
   }
 
-  async function handleUpdateStudentStatus(e: FormEvent) {
+  function openEditStudentModal(s: EnrolmentRecord) {
+    const base: EditStudentDraft = {
+      enrolment_id: s.id,
+      masked_apaar: s.masked_apaar,
+      academic_year: s.academic_year,
+      full_name: s.full_name,
+      dob: s.dob,
+      institution_student_id: s.institution_student_id,
+      gender: s.gender ?? '',
+      course_id: String(s.course_id),
+      current_semester: String(s.current_semester),
+      enrolment_status: s.enrolment_status,
+      admission_category: s.admission_category,
+      seat_category: s.seat_category,
+      reason: '',
+    };
+    setEditBaseline(base);
+    if (editDraft.enrolment_id !== s.id) {
+      clearEditStudentDraft(base);
+    }
+    setActiveModal('edit-student');
+  }
+
+  async function handleUpdateStudentStatus(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!editingStudent) return;
+    if (!editDraft.enrolment_id) return;
     setError(null);
+    setSubmittingModal(true);
     try {
-      await apiRequest(`/enrolments/${editingStudent.id}`, {
+      await apiRequest(`/enrolments/${editDraft.enrolment_id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ enrolment_status: editStatus, current_semester: Number(semester), reason: editReason }),
+        body: JSON.stringify({
+          full_name: editDraft.full_name,
+          dob: editDraft.dob,
+          institution_student_id: editDraft.institution_student_id,
+          admission_category: editDraft.admission_category,
+          seat_category: editDraft.seat_category,
+          course_id: Number(editDraft.course_id),
+          gender: editDraft.gender,
+          enrolment_status: editDraft.enrolment_status,
+          current_semester: Number(editDraft.current_semester),
+          reason: editDraft.reason,
+        }),
       });
-      setEditingStudent(null);
-      setEditReason('');
+      clearEditStudentDraft(EMPTY_EDIT_STUDENT);
+      setEditBaseline(EMPTY_EDIT_STUDENT);
+      setActiveModal(null);
       setMessage('Student status updated and recorded in audit trail.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Status update failed.');
+    } finally {
+      setSubmittingModal(false);
     }
   }
 
@@ -293,6 +469,7 @@ export function InstitutionDashboard({
   async function handleAddCourse(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setSubmittingModal(true);
     try {
       await apiRequest(`/institutions/${institutionId}/courses`, {
         method: 'POST',
@@ -302,11 +479,75 @@ export function InstitutionDashboard({
           permitted_supernumerary: Number(courseForm.permitted_supernumerary),
         }),
       });
-      setCourseForm({ ...courseForm, branch: '', approval_conditions: '' });
+      clearCourseDraft(courseDefaults);
+      setActiveModal(null);
       setMessage('Course and approved intake configured.');
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to configure course.');
+    } finally {
+      setSubmittingModal(false);
+    }
+  }
+
+  function openEditIntakeModal(c: IntakeSummary) {
+    const base: EditIntakeDraft = {
+      course_id: c.course_id,
+      course_label: `${c.course_name} · ${c.branch}`,
+      academic_year: c.academic_year,
+      actual_enrolment: c.actual_enrolment,
+      approved_intake: String(c.approved_intake),
+      permitted_supernumerary: String(c.permitted_additional_seats),
+    };
+    setIntakeBaseline(base);
+    if (intakeDraft.course_id !== c.course_id) {
+      clearIntakeDraft(base);
+    }
+    setActiveModal('edit-intake');
+  }
+
+  async function handleUpdateIntake(e: FormEvent) {
+    e.preventDefault();
+    if (!intakeDraft.course_id) return;
+    setError(null);
+    setSubmittingModal(true);
+    try {
+      await apiRequest(`/institutions/${institutionId}/courses/${intakeDraft.course_id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          approved_intake: Number(intakeDraft.approved_intake),
+          permitted_supernumerary: Number(intakeDraft.permitted_supernumerary),
+        }),
+      });
+      clearIntakeDraft(EMPTY_EDIT_INTAKE);
+      setIntakeBaseline(EMPTY_EDIT_INTAKE);
+      setActiveModal(null);
+      setMessage('Intake updated.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Cannot update intake.');
+    } finally {
+      setSubmittingModal(false);
+    }
+  }
+
+  async function handleUpdateProfile(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmittingModal(true);
+    try {
+      await apiRequest(`/institutions/${institutionId}`, {
+        method: 'PUT',
+        body: JSON.stringify(profileForm),
+      });
+      clearProfileDraft(profileForm);
+      setActiveModal(null);
+      setMessage('Institution contact profile updated.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Profile update failed.');
+    } finally {
+      setSubmittingModal(false);
     }
   }
 
@@ -332,7 +573,9 @@ export function InstitutionDashboard({
         await apiRequest(path + '/decision', {method: 'POST', body: JSON.stringify({allow: action === 'allow'})});
       }
       setMessage(action === 'allow' ? 'Additional enrolment allowed. AICTE notified.' : action === 'remove' ? 'Enrolment removed. AICTE notified.' : 'Additional enrolment declined.');
-      setEditingStudent(null);
+      if (editDraft.enrolment_id === student.id && activeModal === 'edit-student') {
+        setActiveModal(null);
+      }
       await loadAll();
     } catch (err) {setError(err instanceof Error ? err.message : 'Could not update admission.');}
   }
@@ -381,15 +624,7 @@ export function InstitutionDashboard({
     <ActionButton size="xs" variant="success" onClick={()=>changeAdmission(s,'allow')}>Allow</ActionButton>
     <ActionButton size="xs" variant="danger" onClick={()=>changeAdmission(s,'decline')}>Decline</ActionButton>
   </> : s.enrolment_status !== 'REMOVED' && <>
-    <ActionButton variant="outline" size="xs" icon={<Pencil size={13}/>} onClick={()=>{
-      setActiveNav('students');
-      setEditingStudent(s);
-      setEditReason('');
-      setShowAddStudent(false);
-      setSemester(String(s.current_semester));
-      setEditStatus(s.enrolment_status);
-      window.scrollTo(0,0);
-    }}>Edit</ActionButton>
+    <ActionButton variant="outline" size="xs" icon={<Pencil size={13}/>} onClick={() => openEditStudentModal(s)}>Edit</ActionButton>
     <ActionButton size="xs" variant="danger" onClick={()=>changeAdmission(s,'remove')}>Remove</ActionButton>
   </>;
 
@@ -430,21 +665,25 @@ export function InstitutionDashboard({
       }
       navItems={navItems}
       activeNav={activeNav}
-      onSelectNav={(id) => setActiveNav(id as InstNav)}
+      onSelectNav={(id,target) => {
+        setActiveNav(id as InstNav);
+        if(target){
+          const [kind,key]=target.split(':');
+          if(kind==='course')setReviewCourse(Number(key));
+          requestAnimationFrame(()=>{
+            const node=document.getElementById(target);
+            if(node)node.scrollIntoView({block:'center'});
+            else if(kind==='correction'||kind==='flag'){
+              const history=document.querySelector<HTMLDetailsElement>('#past-reviews');
+              if(history){history.open=true;history.scrollIntoView({block:'center'});}
+            }
+          });
+        }
+      }}
       onLogout={onLogout}
       onRefresh={loadAll}
     >
       <div className="space-y-6">
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
-            {error}
-          </div>
-        )}
-        {message && (
-          <div className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-xs text-teal-800">
-            {message}
-          </div>
-        )}
 
         {loading && !institution ? (
           <div className="vs-card p-10 text-center text-sm text-slate-500">
@@ -454,14 +693,19 @@ export function InstitutionDashboard({
 
         {activeNav === 'dashboard' && institution && (
           <Overview courses={intakeSummary} students={students} onHistory={setHistoryStudent}
+            hero={{
+              eyebrow: `${institution.aicte_code} · ${institution.district}, ${institution.state}`,
+              name: user.full_name,
+            }}
             onStudents={() => setActiveNav('students')} onCourses={() => setActiveNav('courses')}
             reviews={[
               {title: 'Additional admissions', value: decisions.length, open: () => setActiveNav('warnings')},
+              {title: 'Enrolment flags', value: flags.filter(f=>f.actionable).length, open: () => setActiveNav('warnings')},
               {title: 'Correction requests', value: openCorrections, open: () => setActiveNav('warnings')},
               {title: 'Courses over intake', value: excessCourses, open: () => setActiveNav('warnings')},
             ]}
             actions={<>
-              <ActionButton icon={<Plus size={16}/>} onClick={()=>{setActiveNav('students');setShowAddStudent(true);}}>Add student</ActionButton>
+              <ActionButton icon={<Plus size={16}/>} onClick={() => setActiveModal('add-student')}>Add student</ActionButton>
               <ActionButton variant="outline" icon={<Upload size={15}/>} onClick={()=>setActiveNav('uploads')}>Bulk upload</ActionButton>
             </>}
           />
@@ -479,58 +723,21 @@ export function InstitutionDashboard({
                 <ActionButton
                   variant="secondary"
                   size="sm"
-                  icon={editingProfile ? <X className="h-3.5 w-3.5" /> : <Settings2 className="h-3.5 w-3.5" />}
-                  onClick={() => setEditingProfile(!editingProfile)}
+                  icon={<Settings2 className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    if (!hasProfileDraft && institution) {
+                      setProfileForm({
+                        contact_email: institution.contact_email,
+                        contact_phone: institution.contact_phone,
+                        address: institution.address,
+                      });
+                    }
+                    setActiveModal('edit-profile');
+                  }}
                 >
-                  {editingProfile ? 'Cancel' : 'Edit contact details'}
+                  Edit contact details
                 </ActionButton>
               </div>
-            )}
-
-            {editingProfile && institution && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  setError(null);
-                  try {
-                    await apiRequest(`/institutions/${institutionId}`, {
-                      method: 'PUT',
-                      body: JSON.stringify(profileForm),
-                    });
-                    setEditingProfile(false);
-                    setMessage('Institution contact profile updated.');
-                    await loadAll();
-                  } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Profile update failed.');
-                  }
-                }}
-                className="vs-card p-5 grid sm:grid-cols-3 gap-3 items-end"
-              >
-                <InputField
-                  label="Official Contact Email"
-                  type="email"
-                  required
-                  value={profileForm.contact_email}
-                  onChange={(v) => setProfileForm({ ...profileForm, contact_email: v })}
-                />
-                <InputField
-                  label="Official Phone"
-                  required
-                  value={profileForm.contact_phone}
-                  onChange={(v) => setProfileForm({ ...profileForm, contact_phone: v })}
-                />
-                <InputField
-                  label="Campus Address"
-                  required
-                  value={profileForm.address}
-                  onChange={(v) => setProfileForm({ ...profileForm, address: v })}
-                />
-                <div className="sm:col-span-3 flex justify-end">
-                  <ActionButton type="submit" variant="primary" size="md" icon={<Check className="h-3.5 w-3.5" />}>
-                    Save Profile
-                  </ActionButton>
-                </div>
-              </form>
             )}
 
             <div>
@@ -560,7 +767,7 @@ export function InstitutionDashboard({
             {showQualityDetails && qualityScore && (
               <div className="vs-card p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-[#172f29]">Data Quality Parameter Breakdown</h3>
+                  <h3 className="text-sm font-bold text-[#172f29]">Quality indicators</h3>
                   <span className="text-[11px] text-slate-500">{qualityScore.disclaimer}</span>
                 </div>
                 <div className="grid sm:grid-cols-5 gap-3">
@@ -596,128 +803,17 @@ export function InstitutionDashboard({
         {activeNav === 'students' && (
           <div className="space-y-4">
             {students.some(s => needsDecision(s)) && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">A student already has an active enrolment. Allow or decline the additional course below. Allowing it notifies AICTE.</p>}
-            <StudentDirectory students={students} history={setHistoryStudent}
-              toolbar={<ActionButton icon={showAddStudent ? <X size={16}/> : <Plus size={16}/>}
-                onClick={()=>{setShowAddStudent(!showAddStudent);setEditingStudent(null);}}>
-                {showAddStudent ? 'Close form' : 'Add student'}
-              </ActionButton>}
-              actions={studentActions}>
-            {showAddStudent && (
-              <form
-                onSubmit={handleAddStudent}
-                className="vs-card p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-4"
-              >
-                <div>
-                  <label htmlFor="apaar" className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    12-Digit APAAR ID *
-                  </label>
-                  <input
-                    required
-                    id="apaar" inputMode="numeric"
-                    value={stuForm.apaar_id}
-                    onChange={(e) => {
-                      setStuForm({ ...stuForm, apaar_id: e.target.value });
-                      void checkApaarFormat(e.target.value);
-                    }}
-                    placeholder="12 numeric digits"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs font-mono"
-                  />
-                  {formatFeedback && <p className="text-[11px] text-slate-600 mt-1">{formatFeedback}</p>}
-                </div>
-                <InputField label="Full Name *" value={stuForm.full_name} onChange={(v) => setStuForm({ ...stuForm, full_name: v })} required />
-                <InputField label="Date of Birth *" type="date" value={stuForm.dob} onChange={(v) => setStuForm({ ...stuForm, dob: v })} required />
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Course *</label>
-                  <select
-                    required
-                    aria-label="Course"
-                    value={stuForm.course_id}
-                    onChange={(e) => setStuForm({ ...stuForm, course_id: e.target.value })}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
-                  >
-                    {courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.course_name} - {c.branch} ({c.academic_year})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <InputField label="Institution Student ID *" value={stuForm.institution_student_id} onChange={(v) => setStuForm({ ...stuForm, institution_student_id: v })} required />
-                <InputField label="Admission Date *" type="date" value={stuForm.admission_date} onChange={(v) => setStuForm({ ...stuForm, admission_date: v })} required />
-                <InputField label="Admission Category" value={stuForm.admission_category} onChange={(v) => setStuForm({ ...stuForm, admission_category: v })} />
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">Seat Category</label>
-                  <select
-                    aria-label="Seat category"
-                    value={stuForm.seat_category}
-                    onChange={(e) =>
-                      setStuForm({
-                        ...stuForm,
-                        seat_category: e.target.value,
-                        is_supernumerary: e.target.value !== 'REGULAR',
-                        is_nri: e.target.value === 'NRI',
-                        is_oci: e.target.value === 'OCI',
-                        is_foreign_national: e.target.value === 'FN',
-                      })
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 text-xs"
-                  >
-                    <option value="REGULAR">REGULAR</option>
-                    <option value="SUPERNUMERARY">SUPERNUMERARY</option>
-                    <option value="TFW">TFW</option>
-                    <option value="NRI">NRI</option>
-                    <option value="OCI">OCI</option>
-                    <option value="FN">Foreign National (FN)</option>
-                  </select>
-                </div>
-                <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
-                  <ActionButton type="submit" variant="success" size="md" icon={<CheckCircle2 className="h-3.5 w-3.5" />}>
-                    Save student
-                  </ActionButton>
-                </div>
-              </form>
-            )}
-
-            {editingStudent && (
-              <form
-                onSubmit={handleUpdateStudentStatus}
-                className="bg-blue-50/80 border border-blue-200 rounded-2xl p-4 flex flex-wrap items-end gap-3"
-              >
-                <div className="text-xs font-bold text-[#172f29]">
-                  Update enrolment · {editingStudent.full_name} ({editingStudent.masked_apaar})
-                </div>
-                <label className="text-xs">Semester <input type="number" required min={1} max={12} value={semester}
-                  onChange={event => setSemester(event.target.value)} className="rounded-lg border bg-white p-2 w-16" /></label>
-                <select
-                  aria-label="Enrolment status"
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as 'ACTIVE' | 'WITHDRAWN' | 'COMPLETED' | 'SUSPENDED')}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                >
-                  <option value="ACTIVE">ACTIVE</option>
-                  <option value="WITHDRAWN">WITHDRAWN</option>
-                  <option value="COMPLETED">COMPLETED</option>
-                  <option value="SUSPENDED">SUSPENDED</option>
-                </select>
-                <input
-                  required
-                  minLength={3}
-                  value={editReason}
-                  onChange={(e) => setEditReason(e.target.value)}
-                  placeholder="Reason for change"
-                  className="flex-1 min-w-[220px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
-                />
-                <ActionButton type="submit" variant="primary" size="sm" icon={<Check className="h-3.5 w-3.5" />}>
-                  Save Status
+            <Invitations />
+            <StudentDirectory
+              revision={students}
+              history={setHistoryStudent}
+              toolbar={
+                <ActionButton icon={<Plus size={16} />} onClick={() => setActiveModal('add-student')}>
+                  Add student
                 </ActionButton>
-                <ActionButton variant="outline" size="sm" icon={<X className="h-3.5 w-3.5" />} onClick={() => setEditingStudent(null)}>
-                  Cancel
-                </ActionButton>
-              </form>
-            )}
-
-
-            </StudentDirectory>
+              }
+              actions={studentActions}
+            />
           </div>
         )}
 
@@ -748,7 +844,7 @@ export function InstitutionDashboard({
                     icon={<Download className="h-3 w-3" />}
                     onClick={() => void downloadFile('/enrolments/template', 'vidya_setu_bulk_template.csv')}
                   >
-                    CSV Template
+                    CSV template
                   </ActionButton>
                 </div>
 
@@ -763,11 +859,11 @@ export function InstitutionDashboard({
                     <CloudUpload className="h-8 w-8" />
                   </div>
                   <p className="text-sm font-bold text-slate-900">
-                    {selectedFile ? selectedFile.name : 'Drag & drop your file here'}
+                    {selectedFile ? selectedFile.name : 'Drop a spreadsheet here'}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">or</p>
                   <span className="mt-2 rounded-xl bg-blue-700 text-white text-xs font-semibold px-4 py-2 shadow-xs">
-                    Browse Files
+                    Choose file
                   </span>
                   <p className="text-[11px] text-slate-400 mt-3">Supports CSV, XLSX (Max 5MB)</p>
                   <input
@@ -786,7 +882,7 @@ export function InstitutionDashboard({
                     disabled={!selectedFile || uploading}
                     icon={<Upload className="h-4 w-4" />}
                   >
-                    {uploading ? 'Processing Batch...' : 'Upload & Validate Batch'}
+                    {uploading ? 'Processing Batch...' : 'Upload and validate'}
                   </ActionButton>
                 </div>
               </form>
@@ -794,7 +890,24 @@ export function InstitutionDashboard({
               {/* Right Upload summary Card */}
               <div className="lg:col-span-5 vs-card p-6 flex flex-col justify-between space-y-4">
                 <div className="space-y-4">
-                  <h2 className="text-sm font-bold text-[#172f29]">Upload summary</h2>
+                  {!uploadResult ? <div className="upload-guide">
+                    <h2>Before you upload</h2>
+                    <ol>
+                      <li><strong>Start with the template</strong>Keep the column headings and use one row per admission.</li>
+                      <li><strong>Include student emails</strong>Use the email column for activation codes. Blank addresses require manual activation.</li>
+                      <li><strong>Check the course and year</strong>Use a course already listed under Courses &amp; intake.</li>
+                      <li><strong>Preserve all 12 digits</strong>Format APAAR IDs as text to keep leading zeros.</li>
+                    </ol>
+                  </div> : <><h2>Upload summary</h2>
+                  {uploadResult.summary.activation_emails && (
+                    <div className="my-3 space-y-1 text-sm" role="status">
+                      <p>Activation emails queued: {uploadResult.summary.activation_emails.queued}</p>
+                      {uploadResult.summary.activation_emails.awaiting_setup > 0 &&
+                        <p className="text-amber-800">{uploadResult.summary.activation_emails.awaiting_setup} waiting for outgoing mail configuration.</p>}
+                      {uploadResult.summary.activation_emails.manual > 0 &&
+                        <p>Without an invitation: {uploadResult.summary.activation_emails.manual}. Use Student history for manual activation.</p>}
+                    </div>
+                  )}
                   {uploadResult && (
                     <StackedRatioBar
                       segments={[
@@ -824,8 +937,8 @@ export function InstitutionDashboard({
                     <SummaryRow label="Processed" value={uploadResult?.summary.successfully_processed ?? 0} tone="teal" />
                     <SummaryRow label="Invalid" value={uploadResult?.summary.invalid_records ?? 0} tone="red" />
                     <SummaryRow label="Duplicates" value={uploadResult?.summary.duplicate_records ?? 0} tone="amber" />
-                    <SummaryRow label="Warnings" value={uploadResult?.summary.intake_warnings ?? 0} tone="amber" />
-                  </div>
+                    <SummaryRow label="Warnings" value={uploadResult.summary.intake_warnings} tone="amber" />
+                  </div></>}
                 </div>
 
                 {uploadResult && (
@@ -885,6 +998,7 @@ export function InstitutionDashboard({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
+                  {!batches.length && <tr><td colSpan={7} className="empty-uploads">Your upload history will appear here after the first batch.</td></tr>}
                   {batches.map((b) => (
                     <tr key={b.id}>
                       <td data-label="Batch" className="px-4 py-2.5 font-mono">#{b.id}</td>
@@ -913,19 +1027,22 @@ export function InstitutionDashboard({
 
         {activeNav === 'courses' && (
           <div className="space-y-6">
-            <form
-              onSubmit={handleAddCourse}
-              className="vs-card p-5 grid sm:grid-cols-3 lg:grid-cols-6 gap-3 items-end"
-            >
-              <InputField label="Course *" value={courseForm.course_name} onChange={(v) => setCourseForm({ ...courseForm, course_name: v })} required />
-              <InputField label="Branch *" value={courseForm.branch} onChange={(v) => setCourseForm({ ...courseForm, branch: v })} required />
-              <InputField label="Academic Year *" value={courseForm.academic_year} onChange={(v) => setCourseForm({ ...courseForm, academic_year: v })} required />
-              <InputField label="Approved Intake *" type="number" value={courseForm.approved_intake} onChange={(v) => setCourseForm({ ...courseForm, approved_intake: v })} required />
-              <InputField label="Supernumerary" type="number" value={courseForm.permitted_supernumerary} onChange={(v) => setCourseForm({ ...courseForm, permitted_supernumerary: v })} />
-              <ActionButton type="submit" variant="primary" size="md" icon={<Plus className="h-3.5 w-3.5" />}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-[#172f29]">Approved programmes &amp; seat capacity</h2>
+                <p className="text-xs text-slate-500">Manage AICTE-sanctioned intake and supernumerary limits by academic year.</p>
+              </div>
+              <ActionButton
+                variant="primary"
+                size="md"
+                icon={<Plus className="h-4 w-4" />}
+                onClick={() => setActiveModal('add-course')}
+              >
                 Add course
               </ActionButton>
-            </form>
+            </div>
+
+            <Progression courses={intakeSummary}/>
 
             <div className="vs-card overflow-hidden">
               <table className="w-full text-left text-xs">
@@ -947,23 +1064,14 @@ export function InstitutionDashboard({
                       <td data-label="Branch" className="px-4 py-3">{c.branch}</td>
                       <td data-label="Year" className="px-4 py-3 font-mono">{c.academic_year}</td>
                       <td data-label="Approved Intake" className="px-4 py-3 text-right">
-                        {editIntake === c.course_id ? <form className="flex items-center gap-2" onSubmit={async event => {
-                          event.preventDefault();
-                          const data = new FormData(event.currentTarget);
-                          try {
-                            await apiRequest('/institutions/' + institutionId + '/courses/' + c.course_id, {
-                              method: 'PUT', body: JSON.stringify({approved_intake: Number(data.get('seats')), permitted_supernumerary: Number(data.get('extra'))}),
-                            });
-                            setEditIntake(null);
-                            setMessage('Intake updated.');
-                            await loadAll();
-                          } catch (err) {setError(err instanceof Error ? err.message : 'Cannot update intake.');}
-                        }}>
-                          <label>Regular <input className="w-16 border p-1" name="seats" type="number" min={1} max={5000} required defaultValue={c.approved_intake} /></label>
-                          <label>Extra <input className="w-16 border p-1" name="extra" type="number" min={0} max={1000} required defaultValue={c.permitted_additional_seats} /></label>
-                          <ActionButton size="xs" type="submit">Save</ActionButton>
-                          <button type="button" onClick={() => setEditIntake(null)}>Cancel</button>
-                        </form> : <>{c.approved_intake} <button className="text-blue-700 ml-2 cursor-pointer" onClick={() => setEditIntake(c.course_id)}>Edit intake</button></>}
+                        <span className="font-mono">{c.approved_intake}</span>
+                        <button
+                          type="button"
+                          className="text-blue-700 hover:underline font-semibold ml-2.5 cursor-pointer"
+                          onClick={() => openEditIntakeModal(c)}
+                        >
+                          Edit intake
+                        </button>
                       </td>
                       <td data-label="Permitted Supernumerary" className="px-4 py-3 text-right font-mono">{c.permitted_additional_seats}</td>
                       <td data-label="Seat Utilization" className="px-4 py-3 min-w-[150px]">
@@ -1005,7 +1113,7 @@ export function InstitutionDashboard({
             ) : (
               <div className="space-y-3">
                 {corrections.filter(cr => cr.status === 'OPEN').map((cr) => (
-                  <div key={`correction-${cr.id}`} className="vs-card border-blue-200 p-4 text-xs space-y-2.5">
+                  <div id={'correction:'+cr.id} key={`correction-${cr.id}`} className="vs-card border-blue-200 p-4 text-xs space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <span className="font-bold text-slate-900">
@@ -1047,7 +1155,7 @@ export function InstitutionDashboard({
                   </div>
                 ))}
                 {decisions.map(s => (
-                  <div key={'decision-' + s.id} className="vs-card p-5 space-y-3">
+                  <div id={'admission:'+s.id} key={'decision-' + s.id} className="vs-card p-5 space-y-3">
                     <h3 className="font-semibold">Additional admission · {s.full_name}</h3>
                     <p>{s.course_name} · {s.branch} · {s.academic_year} · {s.masked_apaar}</p>
                     <p className="text-sm text-slate-600">Another enrolment exists. Allowing this course notifies AICTE. Declining withdraws this admission.</p>
@@ -1058,7 +1166,7 @@ export function InstitutionDashboard({
                   </div>
                 ))}
                 {overLimit.map(i => (
-                  <div key={'course-' + i.course_id} className="vs-card p-5 space-y-3">
+                  <div id={'course:'+i.course_id} key={'course-' + i.course_id} className="vs-card p-5 space-y-3">
                     <div className="flex flex-wrap justify-between gap-2">
                       <h3 className="font-semibold">{i.course_name} · {i.branch} · {i.academic_year}</h3>
                       <StatusBadge status="EXCESS_WARNING" />
@@ -1071,13 +1179,13 @@ export function InstitutionDashboard({
                     </ActionButton>
                     {reviewCourse === i.course_id && <>
                       <p className="text-sm text-slate-600">Check active records before making changes. This warning clears when enrolment is within the approved limits.</p>
-                      <StudentDirectory activeOnly students={students.filter(s => s.course_id === i.course_id && s.enrolment_status === 'ACTIVE')}
+                      <StudentDirectory activeOnly revision={students} courseId={i.course_id}
                         history={setHistoryStudent} actions={studentActions} />
                     </>}
                   </div>
                 ))}
                 {flags.filter(f => f.actionable).map(({flag, local}) => (
-                  <div key={'flag-' + flag.id} className="vs-card p-5 space-y-3">
+                  <div id={'flag:'+flag.id} key={'flag-' + flag.id} className="vs-card p-5 space-y-3">
                     <div className="flex flex-wrap justify-between gap-2">
                       <h3 className="font-semibold">{local?.full_name} · {flag.masked_apaar}</h3>
                       <StatusBadge status={flag.flag_type} />
@@ -1092,7 +1200,7 @@ export function InstitutionDashboard({
               </div>
             )}
             {(corrections.length > openCorrections || flags.some(f => !f.actionable)) && (
-              <details className="vs-card p-5 text-sm">
+              <details id="past-reviews" className="vs-card p-5 text-sm">
                 <summary className="font-semibold cursor-pointer">Review history</summary>
                 {corrections.filter(cr => cr.status !== 'OPEN').map(cr => (
                   <div key={cr.id} className="mt-3 border-t border-slate-200 pt-3 space-y-2">
@@ -1112,56 +1220,480 @@ export function InstitutionDashboard({
           </div>
         )}
 
-        {activeNav === 'reports' && (
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="vs-card vs-card-hover p-5 space-y-3">
-              <h3 className="text-sm font-bold text-[#172f29]">Institution Enrolment Report</h3>
-              <p className="text-xs text-slate-500">Download all student enrolments and verification statuses (masked APAAR).</p>
-              <div className="flex gap-2">
-                <ActionButton
-                  variant="primary"
-                  size="md"
-                  icon={<Download className="h-3.5 w-3.5" />}
-                  onClick={() => void downloadFile('/analytics/reports/export?report_type=enrolment&format=csv', 'institution_enrolments.csv')}
-                >
-                  CSV
-                </ActionButton>
-                <ActionButton
-                  variant="secondary"
-                  size="md"
-                  icon={<Download className="h-3.5 w-3.5" />}
-                  onClick={() => void downloadFile('/analytics/reports/export?report_type=enrolment&format=xlsx', 'institution_enrolments.xlsx')}
-                >
-                  Excel (.xlsx)
-                </ActionButton>
-              </div>
-            </div>
-            <div className="vs-card vs-card-hover p-5 space-y-3">
-              <h3 className="text-sm font-bold text-[#172f29]">Intake Compliance Report</h3>
-              <p className="text-xs text-slate-500">Course-wise approved intake, supernumerary seats &amp; utilization breakdown.</p>
-              <div className="flex gap-2">
-                <ActionButton
-                  variant="primary"
-                  size="md"
-                  icon={<Download className="h-3.5 w-3.5" />}
-                  onClick={() => void downloadFile('/analytics/reports/export?report_type=compliance&format=csv', 'institution_compliance.csv')}
-                >
-                  CSV
-                </ActionButton>
-                <ActionButton
-                  variant="secondary"
-                  size="md"
-                  icon={<Download className="h-3.5 w-3.5" />}
-                  onClick={() => void downloadFile('/analytics/reports/export?report_type=compliance&format=xlsx', 'institution_compliance.xlsx')}
-                >
-                  Excel (.xlsx)
-                </ActionButton>
-              </div>
-            </div>
+        {activeNav === 'reports' && <ReportLibrary/>}
+      </div>
+
+      {/* Add Student Modal */}
+      <FormModal
+        open={activeModal === 'add-student'}
+        onClose={() => {
+          clearStuDraft({ ...stuDefaults, course_id: stuForm.course_id || defaultCourseId });
+          setFormatFeedback(null);
+          setActiveModal(null);
+        }}
+        onSubmit={handleAddStudent}
+        eyebrow="Academic Records"
+        title="Enrol new student"
+        subtitle="Verify the student's 12-digit APAAR identity and record their sanctioned programme admission."
+        icon={<UserPlus size={20} />}
+        size="lg"
+        submitLabel={submittingModal ? 'Saving student…' : 'Save student'}
+        submitIcon={<CheckCircle2 className="h-4 w-4" />}
+        submitting={submittingModal || courses.length === 0}
+        isDirty={stuDirty}
+        onReset={() => {
+          clearStuDraft({ ...stuDefaults, course_id: stuForm.course_id || defaultCourseId });
+          setFormatFeedback(null);
+        }}
+      >
+        {courses.length === 0 && (
+          <div className="vs-modal-callout">
+            <span><strong>No courses configured yet.</strong> Add an approved course before enrolling students.</span>
+            <ActionButton
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                setActiveNav('courses');
+                setActiveModal('add-course');
+              }}
+            >
+              Configure course
+            </ActionButton>
           </div>
         )}
-      </div>
-      {historyStudent && <StudentHistoryPanel student={historyStudent} onClose={()=>setHistoryStudent(null)}/>}
+        <FormSection
+          title="Student identity"
+          description="Official identity fields are cross-checked against the APAAR registry."
+          columns={3}
+        >
+          <div>
+            <label htmlFor="apaar">12-Digit APAAR ID *</label>
+            <input
+              required
+              id="apaar"
+              inputMode="numeric"
+              value={stuForm.apaar_id}
+              onChange={(e) => {
+                setStuForm({ ...stuForm, apaar_id: e.target.value });
+                void checkApaarFormat(e.target.value);
+              }}
+              placeholder="12 numeric digits"
+              className="font-mono"
+            />
+            {formatFeedback && (
+              <p className={`vs-field-note ${formatFeedback.startsWith('Format valid') ? 'vs-field-note-valid' : 'vs-field-note-invalid'}`}>
+                {formatFeedback}
+              </p>
+            )}
+          </div>
+          <InputField
+            label="Full Name *"
+            value={stuForm.full_name}
+            onChange={(v) => setStuForm({ ...stuForm, full_name: v })}
+            placeholder="As on APAAR record"
+            required
+          />
+          <InputField
+            label="Date of Birth *"
+            type="date"
+            value={stuForm.dob}
+            onChange={(v) => setStuForm({ ...stuForm, dob: v })}
+            required
+          />
+          <div className="vs-field-span-full">
+            <InputField
+              label="Student Email *"
+              type="email"
+              placeholder="student@example.edu"
+              required
+              value={stuForm.email}
+              onChange={(email) => setStuForm({ ...stuForm, email })}
+            />
+            <p className="vs-field-note">
+              Check the address carefully. New students receive a one-time activation code here and use this email to sign in.
+            </p>
+          </div>
+        </FormSection>
+
+        <FormSection
+          title="Admission details"
+          description="Assign the student to an approved course cohort and seat category."
+          columns={3}
+        >
+          <div>
+            <label htmlFor="stu-course">Course *</label>
+            <select
+              id="stu-course"
+              required
+              aria-label="Course"
+              value={stuForm.course_id}
+              onChange={(e) => setStuForm({ ...stuForm, course_id: e.target.value })}
+            >
+              {courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.course_name} - {c.branch} ({c.academic_year})
+                </option>
+              ))}
+            </select>
+          </div>
+          <InputField
+            label="Institution Student ID *"
+            value={stuForm.institution_student_id}
+            onChange={(v) => setStuForm({ ...stuForm, institution_student_id: v })}
+            placeholder="Roll / registration no."
+            required
+          />
+          <InputField
+            label="Admission Date *"
+            type="date"
+            value={stuForm.admission_date}
+            onChange={(v) => setStuForm({ ...stuForm, admission_date: v })}
+            required
+          />
+          <InputField
+            label="Admission Category"
+            value={stuForm.admission_category}
+            onChange={(v) => setStuForm({ ...stuForm, admission_category: v })}
+          />
+          <div>
+            <label htmlFor="stu-seat">Seat Category</label>
+            <select
+              id="stu-seat"
+              aria-label="Seat category"
+              value={stuForm.seat_category}
+              onChange={(e) =>
+                setStuForm({
+                  ...stuForm,
+                  seat_category: e.target.value,
+                  is_supernumerary: e.target.value !== 'REGULAR',
+                  is_nri: e.target.value === 'NRI',
+                  is_oci: e.target.value === 'OCI',
+                  is_foreign_national: e.target.value === 'FN',
+                })
+              }
+            >
+              <option value="REGULAR">REGULAR</option>
+              <option value="SUPERNUMERARY">SUPERNUMERARY</option>
+              <option value="TFW">TFW</option>
+              <option value="NRI">NRI</option>
+              <option value="OCI">OCI</option>
+              <option value="FN">Foreign National (FN)</option>
+            </select>
+          </div>
+        </FormSection>
+      </FormModal>
+
+      {/* Update Student Enrolment Modal */}
+      <FormModal
+        open={activeModal === 'edit-student' && editDraft.enrolment_id > 0}
+        onClose={() => {
+          clearEditStudentDraft(editBaseline);
+          setActiveModal(null);
+        }}
+        onSubmit={handleUpdateStudentStatus}
+        eyebrow={`APAAR ${editDraft.masked_apaar} · ${editDraft.academic_year}`}
+        title={`Update enrolment — ${editBaseline.full_name || editDraft.full_name}`}
+        subtitle="Every modification is permanently recorded in the tamper-evident audit trail."
+        icon={<Pencil size={19} />}
+        size="lg"
+        submitLabel={submittingModal ? 'Saving changes…' : 'Save changes'}
+        submitIcon={<Check className="h-4 w-4" />}
+        submitting={submittingModal}
+        isDirty={editStudentDirty}
+        onReset={() => clearEditStudentDraft(editBaseline)}
+      >
+        <FormSection title="Student & programme details" columns={3}>
+          <InputField
+            label="Submitted Name *"
+            required
+            value={editDraft.full_name}
+            onChange={(full_name) => setEditDraft({ ...editDraft, full_name })}
+          />
+          <InputField
+            label="Date of Birth *"
+            type="date"
+            required
+            value={editDraft.dob}
+            onChange={(dob) => setEditDraft({ ...editDraft, dob })}
+          />
+          <InputField
+            label="Gender"
+            placeholder="Optional"
+            value={editDraft.gender}
+            onChange={(gender) => setEditDraft({ ...editDraft, gender })}
+          />
+          <InputField
+            label="Institution Student ID *"
+            required
+            value={editDraft.institution_student_id}
+            onChange={(institution_student_id) => setEditDraft({ ...editDraft, institution_student_id })}
+          />
+          <div>
+            <label htmlFor="edit-course">Course &amp; Branch</label>
+            <select
+              id="edit-course"
+              value={editDraft.course_id}
+              onChange={(e) => setEditDraft({ ...editDraft, course_id: e.target.value })}
+            >
+              {intakeSummary
+                .filter((i) => i.academic_year === editDraft.academic_year)
+                .map((i) => (
+                  <option key={i.course_id} value={i.course_id}>
+                    {i.course_name} · {i.branch}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="edit-seat">Seat Category</label>
+            <select
+              id="edit-seat"
+              value={editDraft.seat_category}
+              onChange={(e) => setEditDraft({ ...editDraft, seat_category: e.target.value })}
+            >
+              {Array.from(
+                new Set([editDraft.seat_category, 'REGULAR', 'SUPERNUMERARY', 'TFW', 'NRI', 'OCI', 'FN'])
+              ).map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+          </div>
+          <InputField
+            label="Admission Category *"
+            required
+            value={editDraft.admission_category}
+            onChange={(admission_category) => setEditDraft({ ...editDraft, admission_category })}
+          />
+          <div>
+            <label htmlFor="edit-semester">Current Semester *</label>
+            <input
+              id="edit-semester"
+              type="number"
+              required
+              min={1}
+              max={12}
+              value={editDraft.current_semester}
+              onChange={(e) => setEditDraft({ ...editDraft, current_semester: e.target.value })}
+            />
+          </div>
+          <div>
+            <label htmlFor="edit-status">Enrolment Status *</label>
+            <select
+              id="edit-status"
+              aria-label="Enrolment status"
+              value={editDraft.enrolment_status}
+              onChange={(e) =>
+                setEditDraft({
+                  ...editDraft,
+                  enrolment_status: e.target.value as EnrolmentRecord['enrolment_status'],
+                })
+              }
+            >
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="WITHDRAWN">WITHDRAWN</option>
+              <option value="COMPLETED">COMPLETED</option>
+              <option value="SUSPENDED">SUSPENDED</option>
+            </select>
+          </div>
+        </FormSection>
+
+        <FormSection title="Audit justification" columns={1}>
+          <div>
+            <label htmlFor="edit-reason">Reason for Change *</label>
+            <input
+              id="edit-reason"
+              required
+              minLength={3}
+              value={editDraft.reason}
+              onChange={(e) => setEditDraft({ ...editDraft, reason: e.target.value })}
+              placeholder="Briefly explain what changed (minimum 3 characters)"
+            />
+          </div>
+        </FormSection>
+      </FormModal>
+
+      {/* Add Course Modal */}
+      <FormModal
+        open={activeModal === 'add-course'}
+        onClose={() => {
+          clearCourseDraft(courseDefaults);
+          setActiveModal(null);
+        }}
+        onSubmit={handleAddCourse}
+        eyebrow="Courses & Intake"
+        title="Configure course & approved intake"
+        subtitle="Register an AICTE-approved programme cohort and its sanctioned seat limits."
+        icon={<BookOpen size={20} />}
+        size="md"
+        submitLabel={submittingModal ? 'Adding course…' : 'Add course'}
+        submitIcon={<Plus className="h-4 w-4" />}
+        submitting={submittingModal}
+        isDirty={courseDirty}
+        onReset={() => clearCourseDraft(courseDefaults)}
+      >
+        <FormSection title="Programme details" columns={2}>
+          <InputField
+            label="Course *"
+            value={courseForm.course_name}
+            onChange={(v) => setCourseForm({ ...courseForm, course_name: v })}
+            placeholder="e.g. B.Tech, MBA, MCA"
+            required
+          />
+          <InputField
+            label="Branch / Specialization *"
+            value={courseForm.branch}
+            onChange={(v) => setCourseForm({ ...courseForm, branch: v })}
+            placeholder="e.g. Computer Science & Engineering"
+            required
+          />
+          <div>
+            <label htmlFor="course-degree">Degree Level *</label>
+            <select
+              id="course-degree"
+              value={courseForm.degree_level}
+              onChange={(e) => setCourseForm({ ...courseForm, degree_level: e.target.value })}
+            >
+              <option value="UG">Undergraduate (UG)</option>
+              <option value="PG">Postgraduate (PG)</option>
+              <option value="DIPLOMA">Diploma</option>
+            </select>
+          </div>
+          <InputField
+            label="Academic Year *"
+            value={courseForm.academic_year}
+            onChange={(v) => setCourseForm({ ...courseForm, academic_year: v })}
+            placeholder="e.g. 2026-27"
+            required
+          />
+        </FormSection>
+
+        <FormSection
+          title="Sanctioned seat capacity"
+          description="Enrolments exceeding these limits automatically trigger compliance warnings."
+          columns={2}
+        >
+          <InputField
+            label="Approved Regular Intake *"
+            type="number"
+            value={courseForm.approved_intake}
+            onChange={(v) => setCourseForm({ ...courseForm, approved_intake: v })}
+            required
+          />
+          <InputField
+            label="Permitted Supernumerary Seats"
+            type="number"
+            value={courseForm.permitted_supernumerary}
+            onChange={(v) => setCourseForm({ ...courseForm, permitted_supernumerary: v })}
+          />
+          <div className="vs-field-span-full">
+            <InputField
+              label="Approval Conditions / Reference (Optional)"
+              value={courseForm.approval_conditions}
+              onChange={(v) => setCourseForm({ ...courseForm, approval_conditions: v })}
+              placeholder="Optional EOA reference or condition notes"
+            />
+          </div>
+        </FormSection>
+      </FormModal>
+
+      {/* Edit Intake Modal */}
+      <FormModal
+        open={activeModal === 'edit-intake' && intakeDraft.course_id > 0}
+        onClose={() => {
+          clearIntakeDraft(intakeBaseline);
+          setActiveModal(null);
+        }}
+        onSubmit={handleUpdateIntake}
+        eyebrow={`Academic Year ${intakeDraft.academic_year}`}
+        title="Update approved intake"
+        subtitle={intakeDraft.course_label}
+        icon={<BookOpen size={19} />}
+        size="sm"
+        submitLabel={submittingModal ? 'Saving…' : 'Save intake'}
+        submitIcon={<Check className="h-4 w-4" />}
+        submitting={submittingModal}
+        isDirty={intakeDirty}
+        onReset={() => clearIntakeDraft(intakeBaseline)}
+      >
+        <div className="vs-modal-callout">
+          <span>Active enrolled students in this cohort</span>
+          <strong>{intakeDraft.actual_enrolment}</strong>
+        </div>
+        <FormSection columns={2}>
+          <div>
+            <label htmlFor="intake-regular">Approved Regular Seats *</label>
+            <input
+              id="intake-regular"
+              type="number"
+              min={1}
+              max={5000}
+              required
+              value={intakeDraft.approved_intake}
+              onChange={(e) => setIntakeDraft({ ...intakeDraft, approved_intake: e.target.value })}
+            />
+          </div>
+          <div>
+            <label htmlFor="intake-extra">Permitted Supernumerary *</label>
+            <input
+              id="intake-extra"
+              type="number"
+              min={0}
+              max={1000}
+              required
+              value={intakeDraft.permitted_supernumerary}
+              onChange={(e) => setIntakeDraft({ ...intakeDraft, permitted_supernumerary: e.target.value })}
+            />
+          </div>
+        </FormSection>
+      </FormModal>
+
+      {/* Edit Institution Contact Profile Modal */}
+      <FormModal
+        open={activeModal === 'edit-profile' && Boolean(institution)}
+        onClose={() => {
+          clearProfileDraft(profileDefaults);
+          setActiveModal(null);
+        }}
+        onSubmit={handleUpdateProfile}
+        eyebrow={institution?.aicte_code ?? 'Institution Profile'}
+        title="Edit contact details"
+        subtitle="Keep official correspondence details current for regulatory notices and student queries."
+        icon={<Settings2 size={19} />}
+        size="md"
+        submitLabel={submittingModal ? 'Saving profile…' : 'Save profile'}
+        submitIcon={<Check className="h-4 w-4" />}
+        submitting={submittingModal}
+        isDirty={profileDirty}
+        onReset={() => clearProfileDraft(profileDefaults)}
+      >
+        <FormSection columns={2}>
+          <InputField
+            label="Official Contact Email *"
+            type="email"
+            required
+            value={profileForm.contact_email}
+            onChange={(v) => setProfileForm({ ...profileForm, contact_email: v })}
+          />
+          <InputField
+            label="Official Phone *"
+            required
+            value={profileForm.contact_phone}
+            onChange={(v) => setProfileForm({ ...profileForm, contact_phone: v })}
+          />
+          <div className="vs-field-span-full">
+            <InputField
+              label="Campus Address *"
+              required
+              value={profileForm.address}
+              onChange={(v) => setProfileForm({ ...profileForm, address: v })}
+            />
+          </div>
+        </FormSection>
+      </FormModal>
+
+      {historyStudent && <StudentHistoryPanel institution student={historyStudent} onClose={()=>setHistoryStudent(null)}/>}
       {confirmation}
     </AppShell>
   );

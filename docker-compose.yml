@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: vidya_setu
       POSTGRES_USER: vidya_setu
-      POSTGRES_PASSWORD: change-me-in-production
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-in-production}
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -16,10 +16,17 @@ services:
   backend:
     build: ./backend
     environment:
-      VIDYA_SETU_ENVIRONMENT: production
-      VIDYA_SETU_DATABASE_URL: postgresql+psycopg://vidya_setu:change-me-in-production@db:5432/vidya_setu
-      VIDYA_SETU_SECRET_KEY: replace-with-strong-production-secret
-      VIDYA_SETU_APAAR_PROVIDER_MODE: mock
+      VIDYA_SETU_ENVIRONMENT: ${VIDYA_SETU_ENVIRONMENT:-development}
+      VIDYA_SETU_DATA_KEY: ${VIDYA_SETU_DATA_KEY:-}
+      VIDYA_SETU_DATABASE_URL: postgresql+psycopg://vidya_setu:${POSTGRES_PASSWORD:-change-me-in-production}@db:5432/vidya_setu
+      VIDYA_SETU_SECRET_KEY: ${VIDYA_SETU_SECRET_KEY:-replace-with-strong-production-secret}
+      VIDYA_SETU_SMTP_HOST: "${VIDYA_SETU_SMTP_HOST:-}"
+      VIDYA_SETU_SMTP_PORT: "${VIDYA_SETU_SMTP_PORT:-587}"
+      VIDYA_SETU_SMTP_USERNAME: "${VIDYA_SETU_SMTP_USERNAME:-}"
+      VIDYA_SETU_SMTP_PASSWORD: "${VIDYA_SETU_SMTP_PASSWORD:-}"
+      VIDYA_SETU_SMTP_FROM: "${VIDYA_SETU_SMTP_FROM:-}"
+      VIDYA_SETU_SMTP_SSL: "${VIDYA_SETU_SMTP_SSL:-false}"
+      VIDYA_SETU_PORTAL_URL: "${VIDYA_SETU_PORTAL_URL:-}"
     ports:
       - "8000:8000"
     depends_on:

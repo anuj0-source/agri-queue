@@ -6,6 +6,7 @@ import io
 import json
 from typing import Any
 import openpyxl
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.core.security import hash_apaar_id, mask_apaar_id
@@ -17,6 +18,8 @@ from app.services.apaar_validation import validate_apaar_format
 from app.services.admissions import admission_changed
 from app.services.audit_service import record_audit_event
 from app.services.enrolment_service import EnrolmentValidationError, create_enrolment_record
+
+EMAIL = TypeAdapter(EmailStr)
 
 REQUIRED_COLUMNS = {
     "apaar_id",
@@ -128,8 +131,8 @@ def process_bulk_upload(
     processed_count = 0
     invalid_count = 0
     duplicate_count = 0
-    pending_verification_count = 0
     intake_warning_count = 0
+    activation_counts = {"queued": 0, "awaiting_setup": 0, "manual": 0, "existing": 0}
     error_report: list[dict[str, Any]] = []
 
     # Reconciliation counters
@@ -250,6 +253,9 @@ def process_bulk_upload(
                     )
                     continue
 
+                if existing_enr.progress and (existing_enr.progress.serial or existing_enr.progress.mode != "REGULAR"):
+                    if enrolment_status != existing_enr.enrolment_status or current_semester != existing_enr.current_semester:
+                        raise ValueError("Review the academic hold or issued certificate in Student history first.")
                 adm_cat = str(row.get("admission_category") or existing_enr.admission_category).strip().upper()
                 seat_cat = str(row.get("seat_category") or existing_enr.seat_category).strip().upper()
                 category_changed = existing_enr.seat_category != seat_cat
@@ -321,6 +327,12 @@ def process_bulk_upload(
                 )
                 continue
 
+            address = str(row.get("email") or "").strip()
+            try:
+                email = EMAIL.validate_python(address) if address else None
+            except ValidationError:
+                raise EnrolmentValidationError("Invalid student email address.", code="INVALID_EMAIL") from None
+
             # New enrolment record
             with db.begin_nested():
                 outcome = create_enrolment_record(
@@ -346,13 +358,13 @@ def process_bulk_upload(
                     is_oci=_parse_bool(row.get("is_oci"), False),
                     is_foreign_national=_parse_bool(row.get("is_foreign_national"), False),
                     batch_id=batch.id,
+                    email=email,
                 )
 
+            activation_counts[outcome.activation_email] += 1
             touched_enrolment_ids.add(outcome.enrolment.id)
             new_students += 1
             processed_count += 1
-            if outcome.identity.apaar_verification_status == "PENDING_VERIFICATION":
-                pending_verification_count += 1
             if outcome.duplicate_flags_created > 0:
                 duplicate_count += 1
                 error_report.append(
@@ -432,17 +444,16 @@ def process_bulk_upload(
     batch.processed_count = processed_count
     batch.invalid_count = invalid_count
     batch.duplicate_count = duplicate_count
-    batch.pending_verification_count = pending_verification_count
     batch.intake_warning_count = intake_warning_count
     batch.error_report_json = json.dumps(error_report)
     batch.reconciliation_summary_json = json.dumps(reconciliation_summary)
     batch.summary_json = json.dumps(
         {
             "total_uploaded": len(rows),
+            "activation_emails": activation_counts,
             "successfully_processed": processed_count,
             "invalid_records": invalid_count,
             "duplicate_records": duplicate_count,
-            "pending_apaar_verification": pending_verification_count,
             "intake_warnings": intake_warning_count,
         }
     )

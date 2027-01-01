@@ -32,64 +32,26 @@ def national_overview(
         select(func.count(Institution.id)).where(Institution.approval_status == "APPROVED")
     ).scalar_one()
     total_enrolments = db.execute(select(func.count(Enrolment.id)).where(Enrolment.enrolment_status != "REMOVED")).scalar_one()
-    active_enrolments = db.execute(
-        select(func.count(Enrolment.id)).where(Enrolment.enrolment_status == "ACTIVE")
-    ).scalar_one()
     unique_students = db.execute(select(func.count(func.distinct(Enrolment.student_identity_id))).where(Enrolment.enrolment_status != "REMOVED")).scalar_one()
 
-    officially_verified_apaar = db.execute(
-        select(func.count(StudentIdentity.id)).where(
-            StudentIdentity.apaar_verification_status == "VERIFIED_OFFICIAL"
-        )
-    ).scalar_one()
-    pending_apaar = db.execute(
-        select(func.count(StudentIdentity.id)).where(
-            StudentIdentity.apaar_verification_status == "PENDING_VERIFICATION"
-        )
-    ).scalar_one()
-    mismatch_apaar = db.execute(
-        select(func.count(StudentIdentity.id)).where(
-            StudentIdentity.apaar_verification_status == "MISMATCH_FLAGGED"
-        )
-    ).scalar_one()
     open_duplicates = db.execute(
         select(func.count(DuplicateFlag.id)).where(DuplicateFlag.investigation_status == "OPEN")
     ).scalar_one()
 
     intake_compliance = get_national_intake_compliance(db)
     excess_courses = [c for c in intake_compliance if c["potential_excess"] > 0]
-
-    # State-wise enrolment aggregation
-    state_rows = db.execute(
-        select(
-            Institution.state,
-            func.count(func.distinct(Institution.id)),
-            func.count(Enrolment.id),
-        )
-        .outerjoin(Enrolment, (Enrolment.institution_id == Institution.id) & (Enrolment.enrolment_status == "ACTIVE"))
-        .where(Institution.approval_status != "REMOVED")
-        .group_by(Institution.state)
-        .order_by(func.count(Enrolment.id).desc())
-    ).all()
-
-    # Course-wise enrolment aggregation
-    course_rows = db.execute(
-        select(
-            Course.course_name,
-            func.coalesce(func.sum(Course.approved_intake + Course.permitted_supernumerary), 0),
-        )
-        .join(Institution, Institution.id == Course.institution_id)
-        .where(Institution.approval_status != "REMOVED")
-        .group_by(Course.course_name)
-    ).all()
-    course_enrol_counts = dict(
-        db.execute(
-            select(Course.course_name, func.count(Enrolment.id))
-            .join(Enrolment, Enrolment.course_id == Course.id)
-            .where(Enrolment.enrolment_status == "ACTIVE")
-            .group_by(Course.course_name)
-        ).all()
-    )
+    # Reuse the per-course counts instead of regrouping the entire enrolment table.
+    from collections import Counter
+    state_counts, course_enrol_counts, capacity = Counter(), Counter(), Counter()
+    for item in intake_compliance:
+        state_counts[item["state"]] += item["actual_enrolment"]
+        course_enrol_counts[item["course_name"]] += item["actual_enrolment"]
+        capacity[item["course_name"]] += item["total_permitted_seats"]
+    active_enrolments = sum(state_counts.values())
+    institutions = db.execute(select(Institution.state,func.count()).where(
+        Institution.approval_status != "REMOVED").group_by(Institution.state))
+    state_rows = sorted(((st,n,state_counts[st]) for st,n in institutions),key=lambda r:-r[2])
+    course_rows = sorted(capacity.items())
 
     return ok_response(
         {
@@ -99,9 +61,6 @@ def national_overview(
                 "total_student_records": total_enrolments,
                 "active_enrolments": active_enrolments,
                 "unique_apaar_identities": unique_students,
-                "officially_verified_apaar": officially_verified_apaar,
-                "pending_apaar_verifications": pending_apaar,
-                "mismatch_flagged_apaar": mismatch_apaar,
                 "open_duplicate_flags": open_duplicates,
                 "courses_with_excess_enrolment": len(excess_courses),
             },
@@ -122,10 +81,6 @@ def national_overview(
                 for cname, perm in course_rows
             ],
             "intake_compliance": intake_compliance,
-            "verification_mode_notice": (
-                "Development Mock APAAR Provider active: officially verified count reflects only "
-                "official government API confirmations; unverified/mock records remain PENDING_VERIFICATION."
-            ),
         }
     )
 
@@ -144,14 +99,15 @@ def list_audit_events(
     if entity_id:
         stmt = stmt.where(AuditEvent.entity_id == str(entity_id))
     if current_user.role == "INSTITUTION_ADMIN":
-        inst_enrolment_ids = select(Enrolment.id).where(
+        from sqlalchemy import cast, String
+        inst_enrolment_ids = select(cast(Enrolment.id,String)).where(
             Enrolment.institution_id == current_user.institution_id
         )
         stmt = stmt.where(
             (AuditEvent.actor_user_id == current_user.id)
             | (
                 (AuditEvent.entity_type == "ENROLMENT")
-                & (AuditEvent.entity_id.in_([str(eid) for eid in db.execute(inst_enrolment_ids).scalars().all()]))
+                & (AuditEvent.entity_id.in_(inst_enrolment_ids))
             )
         )
 
@@ -258,7 +214,22 @@ def _build_report_sheets(db: Session, report_type: str, current_user: User) -> l
             )
         )
 
-    if report_type in ("enrolment", "verification"):
+    if report_type == "progress":
+        from app.models.workflows import Progress
+        stmt = (select(Institution.name, Enrolment.institution_student_id, Course.course_name, Course.branch,
+                       Enrolment.academic_year, Enrolment.enrolment_status, Enrolment.current_semester,
+                       Progress.mode, Progress.backlogs, Progress.award, Progress.graduated, Progress.alumni, Progress.serial)
+                .select_from(Enrolment).join(Progress,Progress.enrolment_id==Enrolment.id)
+                .join(Institution,Institution.id==Enrolment.institution_id).join(Course, Course.id==Enrolment.course_id)
+                .where(Enrolment.enrolment_status != "REMOVED")
+                .order_by(Institution.name, Enrolment.institution_student_id))
+        if not is_aicte:
+            stmt = stmt.where(Enrolment.institution_id == current_user.institution_id)
+        sheets.append(("Academic_progress", ["Institution", "Student ID", "Programme", "Branch", "Cohort",
+                       "Status", "Semester", "Progression", "Backlogs", "Award", "Graduation date",
+                       "Alumni destination", "Certificate serial"], [list(row) for row in db.execute(stmt)]))
+
+    if report_type == "enrolment":
         stmt = (
             select(Enrolment, StudentIdentity, Institution, Course)
             .join(StudentIdentity, Enrolment.student_identity_id == StudentIdentity.id)
@@ -279,7 +250,6 @@ def _build_report_sheets(db: Session, report_type: str, current_user: User) -> l
                     "Branch",
                     "Academic Year",
                     "Enrolment Status",
-                    "APAAR Verification",
                     "Validation Status",
                 ],
                 [
@@ -291,7 +261,6 @@ def _build_report_sheets(db: Session, report_type: str, current_user: User) -> l
                         c.branch,
                         e.academic_year,
                         e.enrolment_status,
-                        s.apaar_verification_status,
                         e.validation_status,
                     ]
                     for e, s, i, c in rows
@@ -306,7 +275,7 @@ def _build_report_sheets(db: Session, report_type: str, current_user: User) -> l
 def export_regulatory_report(
     report_type: str = Query(
         default="enrolment",
-        pattern="^(enrolment|institution|verification|compliance|anomalies|quality_scores|executive_bundle)$",
+        pattern="^(enrolment|progress|institution|compliance|anomalies|quality_scores|executive_bundle)$",
     ),
     format: str = Query(default="csv", pattern="^(csv|xlsx)$"),
     current_user: User = Depends(require_roles("AICTE_ADMIN", "INSTITUTION_ADMIN")),
@@ -318,6 +287,9 @@ def export_regulatory_report(
             detail="National anomaly and quality comparison reports are restricted to AICTE administrators.",
         )
 
+    def cells(row):
+        return ["'" + v if isinstance(v,str) and v.lstrip().startswith(("=", "+", "-", "@")) else v for v in row]
+
     sheets = _build_report_sheets(db, report_type, current_user)
     if format == "xlsx" or report_type == "executive_bundle":
         wb = openpyxl.Workbook()
@@ -326,7 +298,7 @@ def export_regulatory_report(
             ws = wb.create_sheet(title=title[:31])
             ws.append(headers)
             for row in data_rows:
-                ws.append(row)
+                ws.append(cells(row))
         buf = io.BytesIO()
         wb.save(buf)
         buf.seek(0)
@@ -341,7 +313,7 @@ def export_regulatory_report(
     writer = csv.writer(out)
     writer.writerow(headers)
     for row in data_rows:
-        writer.writerow(row)
+        writer.writerow(cells(row))
 
     return PlainTextResponse(
         content=out.getvalue(),

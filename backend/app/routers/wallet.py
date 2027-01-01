@@ -7,7 +7,7 @@ from app.core.database import get_db
 from app.core.deps import require_roles
 from app.core.responses import ok_response
 from app.models.institution import Course, Institution
-from app.models.student import Enrolment, StudentIdentity, VerificationLog
+from app.models.student import Enrolment, StudentIdentity
 from app.models.user import User
 from app.models.wallet import CorrectionRequest
 from app.services.admissions import notify, study_year
@@ -46,12 +46,6 @@ def get_student_wallet(
         .order_by(CorrectionRequest.created_at.desc())
     ).scalars().all()
 
-    verification_logs = db.execute(
-        select(VerificationLog)
-        .where(VerificationLog.student_identity_id == identity.id)
-        .order_by(VerificationLog.attempted_at.desc())
-        .limit(20)
-    ).scalars().all()
 
     return ok_response(
         {
@@ -62,12 +56,12 @@ def get_student_wallet(
                 "dob": identity.dob.isoformat(),
                 "gender": identity.gender,
                 "contact_info": identity.contact_info or "Not provided",
-                "apaar_verification_status": identity.apaar_verification_status,
-                "verification_source": identity.verification_source,
             },
             "enrolments": [
                 {
-                    "id": e.id,
+                    "id": e.id, "institution_id": i.id,
+                    "branches": list(db.scalars(select(Course.branch).where(Course.institution_id==i.id,
+                       Course.course_name==c.course_name,Course.academic_year==e.academic_year,Course.id!=c.id))),
                     "institution_name": i.name,
                     "aicte_code": i.aicte_code,
                     "state": i.state,
@@ -90,20 +84,9 @@ def get_student_wallet(
                 }
                 for e, i, c in enr_rows
             ],
-            "verification_logs": [
-                {
-                    "id": vl.id,
-                    "provider_name": vl.provider_name,
-                    "is_mock": vl.is_mock,
-                    "outcome": vl.outcome,
-                    "details": json.loads(vl.details_json),
-                    "attempted_at": vl.attempted_at.isoformat(),
-                }
-                for vl in verification_logs
-            ],
             "correction_requests": [
                 {
-                    "id": cr.id,
+                    "id": cr.id, "enrolment_id": cr.enrolment_id,
                     "requested_field": cr.requested_field,
                     "requested_value": cr.requested_value,
                     "notes": cr.notes,
@@ -131,8 +114,19 @@ def submit_correction_request(
         raise HTTPException(409, "This enrolment has been archived.")
     field = payload.requested_field.strip()
     value = payload.requested_value.strip()
+    if field not in ("dob", "full_name", "branch") or len(value)<2:
+        raise HTTPException(422, "Choose a valid correction and value.")
     if field == "dob":
-        value = parse_correction_dob(value).isoformat()
+        parsed = parse_correction_dob(value)
+        if parsed >= enrolment.admission_date:
+            raise HTTPException(422,"Birth date must precede admission.")
+        value = parsed.isoformat()
+    if field == "full_name" and len(value)>200:
+        raise HTTPException(422,"Name cannot exceed 200 characters.")
+    if field=="branch" and not db.scalar(select(Course.id).where(
+            Course.institution_id==enrolment.institution_id,Course.course_name==enrolment.course.course_name,
+            Course.academic_year==enrolment.academic_year,Course.branch==value,Course.id!=enrolment.course_id)):
+        raise HTTPException(422,"Select a different approved branch from this programme.")
     req = CorrectionRequest(
         student_identity_id=current_user.student_identity_id,
         enrolment_id=enrolment.id,
@@ -140,8 +134,9 @@ def submit_correction_request(
         requested_value=value,
         notes=payload.notes.strip(),
     )
-    notify(db, "CORRECTION", f"Review a correction request for {enrolment.institution_student_id}.", institution=enrolment.institution_id)
     db.add(req)
+    db.flush()
+    notify(db, "CORRECTION", f"Review a correction request for {enrolment.institution_student_id}.", institution=enrolment.institution_id, target=f"correction:{req.id}")
     db.commit()
     return ok_response({"id": req.id, "status": req.status})
 

@@ -11,7 +11,9 @@ from sqlalchemy.orm import sessionmaker
 os.environ["VIDYA_SETU_ENVIRONMENT"] = "test"
 # The startup seeder runs before request-scoped database overrides.
 os.environ["VIDYA_SETU_DATABASE_URL"] = "sqlite://"
-os.environ["VIDYA_SETU_APAAR_PROVIDER_MODE"] = "mock"
+os.environ["VIDYA_SETU_SMTP_HOST"] = ""
+os.environ["VIDYA_SETU_SMTP_PASSWORD"] = ""
+os.environ["VIDYA_SETU_SMTP_USERNAME"] = ""
 
 from app.core.database import Base, get_db
 from app.main import app
