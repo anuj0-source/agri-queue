@@ -1,12 +1,13 @@
 """FastAPI authentication and role-based access control dependencies."""
 
 import time
+import secrets
 from fastapi import Request, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.core.security import decode_access_token
+from app.core.security import SESSION_COOKIE, csrf_token, decode_access_token
 from app.models.user import User, LoginSession
 from app.models.workflows import Access
 
@@ -32,12 +33,24 @@ def get_current_user(
     db: Session = Depends(get_db),
 ) -> User:
     challenge = {"WWW-Authenticate":"Bearer"}
-    if not credentials:
+    # Never fall back to ambient cookies after an invalid Authorization header.
+    cookie_auth = "authorization" not in request.headers
+    token = request.cookies.get(SESSION_COOKIE) if cookie_auth else (
+        credentials.credentials if credentials else None
+    )
+    if not token:
         raise HTTPException(401,"Authentication credentials were not provided.",headers=challenge)
     try:
-        claims = decode_access_token(credentials.credentials)
+        claims = decode_access_token(token)
     except (jwt.PyJWTError, TypeError, ValueError, OverflowError) as exc:
         raise HTTPException(401,"Invalid or expired authentication token.",headers=challenge) from exc
+    if cookie_auth:
+        proof = request.headers.get("X-CSRF-Token")
+        expected = csrf_token(token)
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and not proof:
+            raise HTTPException(403, "Missing session protection header.")
+        if proof is not None and not secrets.compare_digest(proof.encode(), expected.encode()):
+            raise HTTPException(403, "Session changed. Reload the page.", headers={"X-Session-Changed": "1"})
     user = session_user(db, claims)
     if not user:
         raise HTTPException(401,"Please sign in again.",headers=challenge)

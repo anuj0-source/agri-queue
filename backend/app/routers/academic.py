@@ -12,7 +12,7 @@ from app.core.responses import ok_response
 from app.core.vault import seal, reveal
 from app.models.institution import Institution, Course
 from app.models.student import Enrolment
-from app.models.workflows import CreditEntry, CreditTarget, Transfer, Schedule
+from app.models.workflows import CreditEntry, Transfer, Schedule
 from app.routers.workflows import audit, registrar
 from app.services.admissions import admission_changed, notify
 from app.services.credits import ledger
@@ -95,28 +95,6 @@ def remove_grade(eid:int,entry:int,user=Depends(registrar),db:Session=Depends(ge
     notify(db,"STUDENT_UPDATE","A credit entry was withdrawn.",student=e.student_identity_id)
     db.commit()
     return ok_response(True)
-
-
-class Target(BaseModel):
-    required:float=Field(gt=0,le=1000,multiple_of=0.5)
-
-
-@router.put("/credit-target/{cid}")
-def set_target(cid:int,data:Target,user=Depends(registrar),db:Session=Depends(get_db)):
-    c=db.get(Course,cid)
-    if not c or c.institution_id!=user.institution_id:
-        raise HTTPException(404,"Course not found.")
-    db.merge(CreditTarget(course_id=cid,required=data.required))
-    audit(db,user,"COURSE",cid,"CREDIT_REQUIREMENT",data.model_dump())
-    db.commit()
-    return ok_response(True)
-
-
-@router.get("/credit-target")
-def targets(user=Depends(registrar),db:Session=Depends(get_db)):
-    rows=db.execute(select(CreditTarget.course_id,CreditTarget.required).join(Course)
-                    .where(Course.institution_id==user.institution_id))
-    return ok_response(dict(rows.all()))
 
 
 student = require_roles("STUDENT")

@@ -17,7 +17,7 @@ os.environ["VIDYA_SETU_SMTP_USERNAME"] = ""
 
 from app.core.database import Base, get_db
 from app.main import app
-from app.seed import seed_initial_data
+from tests.seed import seed_initial_data
 
 
 @pytest.fixture()
@@ -54,7 +54,7 @@ def client(db_session):
 
 
 def auth_headers(client: TestClient, email: str, password: str) -> dict[str, str]:
-    resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    resp = client.post("/api/v1/auth/token", json={"email": email, "password": password})
     assert resp.status_code == 200, resp.text
     token = resp.json()["data"]["access_token"]
     return {"Authorization": f"Bearer {token}"}

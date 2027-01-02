@@ -3,7 +3,7 @@ import {ToastHost, toast} from './components/toastStore';
 import { Toaster } from './components/Toaster';
 import {Recovery} from './components/Workflows';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { apiRequest, getStoredToken, revokeSession, setStoredToken } from './api/client';
+import { apiRequest, clearSession, sessionProof } from './api/client';
 import { LoginView } from './components/LoginView';
 import type { UserProfile } from './types/api';
 
@@ -33,7 +33,7 @@ export function App() {
   const [recovery,setRecovery]=useState('');
   useEffect(()=>{
     function issued(event:Event){
-      setStoredToken(null);
+      clearSession();
       setUser(null);
       setRecovery((event as CustomEvent<string>).detail);
     }
@@ -47,32 +47,35 @@ export function App() {
       toast.info('Your session ended. Please sign in again.');
     }
     window.addEventListener('session-expired', expired);
+    const controller = new AbortController();
     async function restoreSession() {
-      const token = getStoredToken();
-      if (!token) {
-        setCheckingSession(false);
-        return;
-      }
       try {
-        const res = await apiRequest<UserProfile>('/auth/me');
-        if (getStoredToken() === token) setUser(res.data);
+        const res = await apiRequest<UserProfile>('/auth/me', {signal: controller.signal});
+        if (!controller.signal.aborted) setUser(res.data);
       } catch {
-        if (getStoredToken() === token) setStoredToken(null);
+        if (!controller.signal.aborted) setUser(null);
       } finally {
-        setCheckingSession(false);
+        if (!controller.signal.aborted) setCheckingSession(false);
       }
     }
     void restoreSession();
-    return () => window.removeEventListener('session-expired', expired);
+    return () => {
+      controller.abort();
+      window.removeEventListener('session-expired', expired);
+    };
   }, []);
 
-  function handleLogout() {
-    const token = getStoredToken();
-    if (token) void revokeSession(token).catch(() =>
-      toast.warning('Signed out locally. The server could not confirm sign-out.')
-    );
-    setStoredToken(null);
-    setUser(null);
+  async function handleLogout() {
+    const previous = sessionProof();
+    try {
+      await apiRequest('/auth/logout', {method: 'POST', keepalive: true});
+      if (previous === sessionProof()) {
+        clearSession();
+        setUser(null);
+      }
+    } catch {
+      if (previous === sessionProof()) toast.warning('Could not sign out. Check your connection and try again.');
+    }
   }
 
   const page = renderPage();

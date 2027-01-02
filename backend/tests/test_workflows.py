@@ -28,7 +28,8 @@ def test_activation_recovery_and_mfa(client, db_session):
     assert client.post(issue,headers=other(client),json={"enrolment_id":row["id"]}).status_code == 403
     token = client.post(issue,headers=inst,json={"enrolment_id":row["id"]}).json()["data"]
     url = base+"/accounts/redeem"
-    form = dict(email="priya@campus.edu.in", next_password="Password@987",code=token)
+    form = dict(email="priya@campus.edu.in", next_password="Abc123",code=token)
+    assert client.post(url,json=dict(form,next_password="Abc12")).status_code == 422
     result = client.post(url,json=form)
     assert result.status_code == 200, result.text
     assert client.post(url,json=form).status_code == 400

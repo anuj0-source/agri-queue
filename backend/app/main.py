@@ -11,7 +11,6 @@ from app.core.database import Base, SessionLocal, engine, prepare_indexes, upgra
 from app.core.responses import error_response, ok_response
 from app.models import *  # noqa: F401, F403 - register models
 from app.routers import analytics, auth, enrolments, institutions, intelligence, validation, wallet
-from app.seed import seed_initial_data
 from app.routers import activity, accounts, workflows, academic, results
 from app.core.vault import protect_existing
 from app.services.admissions import initialize_existing_alerts
@@ -29,10 +28,7 @@ async def lifespan(_app: FastAPI):
     protect_existing(engine)
     db = SessionLocal()
     try:
-        if settings.ENVIRONMENT in ("development", "test"):
-            seed_initial_data(db)
-
-        else:
+        if settings.ENVIRONMENT == "production":
             from sqlalchemy import select
             from app.models.user import User
             from app.core.security import verify_password
@@ -84,7 +80,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["WWW-Authenticate"],
+    expose_headers=["WWW-Authenticate", "X-CSRF-Token", "X-Session-Changed"],
 )
 
 
@@ -126,7 +122,6 @@ def health_check():
     return ok_response(
         {
             "service": settings.APP_NAME,
-            "demo": settings.ENVIRONMENT == "development",
             "version": settings.APP_VERSION,
         }
     )

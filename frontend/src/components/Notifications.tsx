@@ -4,7 +4,7 @@ import { GoldenBell } from './MastArt';
 import { InboxArt } from './InboxArt';
 import { useConfirmation } from './useConfirmation';
 import { ArrowUpRight, Bell, Trash2, Building2, CheckCheck, ChevronDown, FilePenLine, GraduationCap, TriangleAlert, UserMinus, Users, X } from 'lucide-react';
-import { apiRequest, expireSession, getStoredToken } from '../api/client';
+import { apiRequest, expireSession, sessionFetch, sessionProof } from '../api/client';
 
 type Notice = { target?:string; id: number; message: string; created_at: string; seen: boolean; kind: string };
 
@@ -117,12 +117,10 @@ export function Notifications({ refresh, role,go }: { role:string;go:(id:string,
     let timer: number;
     async function listen() {
       try {
-        const token = getStoredToken();
-        if (!token || signal.aborted) return;
-        const res = await fetch('/api/v1/notifications/stream', {
-          headers: { Authorization: 'Bearer ' + token }, signal,
-        });
-        if ([401, 403].includes(res.status)) return expireSession(token);
+        const proof = sessionProof();
+        if (!proof || signal.aborted) return;
+        const res = await sessionFetch('/notifications/stream', {signal});
+        if ([401, 403].includes(res.status)) return expireSession(proof);
         if (!res.ok || !res.body) throw new Error();
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
@@ -135,7 +133,7 @@ export function Notifications({ refresh, role,go }: { role:string;go:(id:string,
           for (const frame of frames) {
             if (!frame.startsWith('data: ')) continue;
             const next = frame.slice(6);
-            if (next === 'signed-out') return expireSession(token);
+            if (next === 'signed-out') return expireSession(proof);
             const started = revision.current;
             const inbox = await apiRequest<Notice[]>('/notifications', { signal });
             if (signal.aborted) return;

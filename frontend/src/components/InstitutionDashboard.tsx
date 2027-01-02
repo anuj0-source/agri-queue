@@ -5,7 +5,6 @@ import { useLocalState, usePersistedDraft, useSessionState } from './usePersiste
 import { ReportLibrary } from './ReportLibrary';
 import {Performance} from './Performance';
 import {SemesterResults} from './SemesterResults';
-import {CreditTargets} from './Credits';
 import {UploadPreview,type Preview} from './UploadPreview';
 import { Progression } from './Workflows';
 import { InputField } from './InputField';
@@ -113,7 +112,7 @@ export function InstitutionDashboard({
   onLogout: () => void;
 }) {
   const institutionId = user.institution_id!;
-  const storageScope = `vs:inst:${user.id}:${institutionId}`;
+  const storageScope = `vs:v2:inst:${user.id}:${institutionId}`;
   const { ask, confirmation } = useConfirmation();
   const [activeNav, setActiveNav] = useSessionState<InstNav>(`${storageScope}:nav`, 'dashboard');
   const [activeModal, setActiveModal] = useSessionState<InstModal>(`${storageScope}:modal`, null);
@@ -1080,7 +1079,6 @@ export function InstitutionDashboard({
             </div>
 
             <Progression courses={intakeSummary}/>
-            <CreditTargets courses={intakeSummary}/>
 
             <div className="vs-card overflow-hidden">
               <table className="w-full text-left text-xs">

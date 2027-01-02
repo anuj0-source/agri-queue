@@ -1,48 +1,13 @@
-import {Dropdown} from './Dropdown';
-import {useState,useEffect} from 'react';
+import {useState} from 'react';
 import {apiRequest,downloadFile} from '../api/client';
 import {ActionButton as Button} from './ActionButton';
 import {useConfirmation} from './useConfirmation';
 import {toast} from './toastStore';
 
-import type {IntakeSummary} from '../types/api';
 
 type Entry={id:number;semester:number;code:string;title:string;credits:number;points:number;marks:number|null;max_marks:number|null;transferred:boolean};
 type Total={earned:number;attempted:number;gpa:number|null};
-export type Ledger=Total&{required:number|null;terms:(Total&{semester:number;cumulative:number})[];entries:Entry[]};
-
-export function CreditTargets({courses}:{courses:IntakeSummary[]}){
-  const [targets,set]=useState<Record<number,number>>({});
-  const [selected,choose]=useState(0);
-  const [error,fail]=useState('');
-  const [busy,lock]=useState(false);
-  const id=selected||courses[0]?.course_id;
-  useEffect(()=>{
-    apiRequest<Record<number,number>>('/credit-target').then(r=>set(r.data)).catch(e=>fail(e.message));
-  },[]);
-  if(!id)return null;
-  return <details className="vs-card workflow">
-    <summary>Graduation credit requirements</summary>
-    <p>Set the minimum earned credits for a cohort. This applies to all future graduation decisions for that course.</p>
-    <form onSubmit={async event=>{
-      event.preventDefault();
-      const required=Number(new FormData(event.currentTarget).get('required'));
-      lock(true);fail('');
-      try{
-        await apiRequest('/credit-target/'+id,{method:'PUT',body:JSON.stringify({required})});
-        set({...targets,[id]:required});toast.success('Credit requirement saved.');
-      }catch(e){fail(e instanceof Error?e.message:'Unable to save target.')}
-      finally{lock(false)}
-    }}>
-      <label>Course<Dropdown disabled={busy} value={id} onChange={e=>choose(Number(e.target.value))}>
-        {courses.map(c=><option key={c.course_id} value={c.course_id}>{c.course_name} · {c.branch} · {c.academic_year}</option>)}
-      </Dropdown></label>
-      <label>Required credits<input key={id+'-'+targets[id]} defaultValue={targets[id]} name="required" type="number" required min=".5" max="1000" step=".5" placeholder="No minimum set"/></label>
-      <Button type="submit" variant="primary" disabled={busy}>Save requirement</Button>
-    </form>
-    {error&&<p role="alert">{error}</p>}
-  </details>;
-}
+export type Ledger=Total&{terms:(Total&{semester:number;cumulative:number})[];entries:Entry[]};
 
 export function Credits({eid,semester,ledger,editable,review,showGpa=true}:{review?:boolean;showGpa?:boolean;eid:number;semester:number;ledger:Ledger;editable:boolean}){
   const [editing,edit]=useState<Entry|null|undefined>();
@@ -71,7 +36,7 @@ export function Credits({eid,semester,ledger,editable,review,showGpa=true}:{revi
     finally{lock(false)}
   }
   return <details className="workflow">
-    <summary>Credits · {ledger.earned}{ledger.required!==null?' / '+ledger.required:''} earned{showGpa&&' · CGPA '+(ledger.gpa?.toFixed(2)??'—')}</summary>
+    <summary>Credits · {ledger.earned} earned{showGpa&&' · CGPA '+(ledger.gpa?.toFixed(2)??'—')}</summary>
     {confirmation}
     <p>CGPA weights grade points by attempted credits. A grade of 4/10 or higher earns the subject credits.</p>
     {!!ledger.terms.length&&<Button variant="outline" disabled={busy} onClick={()=>pdf()}>Download transcript</Button>}

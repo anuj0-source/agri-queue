@@ -1,4 +1,4 @@
-"""Configure only the seven development fixtures. Run after startup with python -m app.demo_grading."""
+"""Optional grading fixtures for isolated tests."""
 from datetime import date
 import json
 from sqlalchemy import select
@@ -6,7 +6,7 @@ from app.core.config import get_settings
 from app.core.database import SessionLocal
 from app.models.institution import Course, Institution
 from app.models.student import Enrolment
-from app.models.workflows import CreditEntry, CreditTarget, Schedule, SemesterRule
+from app.models.workflows import CreditEntry, Schedule, SemesterRule
 from app.services.audit_service import record_audit_event
 from app.services.grading import grade_points
 
@@ -30,8 +30,8 @@ def subjects(prefix, semester):
 
 
 def configure(db):
-    if get_settings().ENVIRONMENT != "development":
-        raise RuntimeError("Only development fixtures can be configured.")
+    if get_settings().ENVIRONMENT != "test":
+        raise RuntimeError("Only test fixtures can be configured.")
     changes = {}
     for c, code in db.execute(select(Course, Institution.aicte_code).join(Institution)):
         spec = COHORTS.get((code,c.course_name,c.branch,c.academic_year))
@@ -47,9 +47,6 @@ def configure(db):
             plan = Schedule(course_id=c.id,first=date(int(c.academic_year[:4])+1,1,1),
                             months=6,maximum=length,enabled=False,applied=0)
             db.add(plan)
-        target = db.get(CreditTarget,c.id)
-        if target is None:
-            db.add(CreditTarget(course_id=c.id,required=plan.maximum*18))
         rules = {}
         for term in range(1,plan.maximum+1):
             if db.get(SemesterRule,(c.id,term)):
@@ -63,12 +60,11 @@ def configure(db):
                 raise ValueError(f"Published grades conflict with demo course {c.id} semester {term}.")
             db.add(rule)
             rules[term] = codes
-        if rules or create_plan or not target:
+        if rules or create_plan:
             changes[c.id] = len(rules)
             record_audit_event(db,actor_user_id=None,actor_role="SYSTEM",entity_type="COURSE",
                 entity_id=c.id,action="DEMO_GRADING_CONFIGURED",reason="Development presentation setup",
-                new_value={"subjects":rules,"bands":BANDS,"added_calendar":create_plan,
-                           "added_target":None if target else plan.maximum*18})
+                new_value={"subjects":rules,"bands":BANDS,"added_calendar":create_plan})
             db.flush()
     return changes
 

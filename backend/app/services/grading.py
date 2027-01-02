@@ -24,13 +24,19 @@ def grade_points(rule, marks, maximum):
     return None
 
 
-def result_block(db, e, through):
+def result_block(db, e, through, *, graduation=False):
     grades = db.scalars(select(CreditEntry).where(CreditEntry.enrolment_id == e.id)).all()
     failed = sorted(g.code for g in grades if g.points < 4)
     if failed:
         return "Resolve failing subject grades: " + ", ".join(failed)
     rules = {r.semester:r for r in db.scalars(select(SemesterRule).where(SemesterRule.course_id == e.course_id))}
     if not rules:
+        # Calendar-only cohorts still need recorded passes in every term to graduate.
+        if graduation:
+            recorded = {g.semester for g in grades}
+            for term in range(1, through + 1):
+                if term not in recorded:
+                    return f"Semester {term} results missing."
         return None
     for term in range(1, through+1):
         if term not in rules:

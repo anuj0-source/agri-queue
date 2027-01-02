@@ -30,7 +30,7 @@
 .sign-in form {max-width:420px;width:100%;min-width:0;font-size:14px}
 .sign-in h2 {font:500 clamp(34px,3.4vw,46px)/1.14 var(--font-serif);letter-spacing:-.045em;color:#163f34}
 .sign-in h2+p {font-size:15px;color:var(--muted);margin-top:6px}
-.sign-in form>button:last-child {display:block;margin:18px auto 0}
+.sign-in form>button:last-child:where(:not(.submit)) {display:block;margin:18px auto 0}
 .sign-in form>.activate-link:last-child {display:flex;align-items:center;gap:7px;font-weight:600;color:var(--pine)}
 .sign-in label input {margin-block:8px 16px}
 .sign-in p+label {margin-top:22px}
@@ -49,8 +49,6 @@
 .sign-in .access-field input {padding-left:42px;border-radius:10px}
 .sign-in .submit {box-shadow:0 3px #083f35}
 .sign-in .submit:active {box-shadow:none;transform:translateY(2px)}
-.sign-in .demo-note {background:#faf7ed;padding:9px;border-radius:8px;font-size:12px;color:#71502d}
-.sign-in .demo-note span {color:#775021;border-color:#dcc7a5}
 .sign-in label {display:block;font-weight:600;margin-bottom:8px}
 .sign-in input {font-size:15px;width:100%;height:49px;padding:10px 14px;border-radius:8px;border:1px solid #cdd7d1;color:#19372e}
 .sign-in input:focus {outline:none;border-color:#238775;box-shadow:0 0 0 3px #eaf4ef}
@@ -62,8 +60,6 @@
 .password-input button {position:absolute;right:0;top:0;height:100%;padding:0 15px;color:var(--muted)}
 .sign-in .submit {display:flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:14px;border-radius:8px;color:white;font-size:15px;font-weight:600;background:var(--pine);margin-top:23px}
 .sign-in .submit:hover {background:#093f35}
-.demo-note {display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);margin-top:22px;font-size:13px}
-.demo-note span {border:1px solid #dde4de;color:#54645e;padding:2px 6px;font-size:11px;font-weight:600;border-radius:4px}
 .sign-in small {position:absolute;bottom:18px;color:#708079;font-size:12px}
 .sign-in [role=alert],.sign-in .help {padding:12px;background:#fdf1eb;color:#953521;border-radius:6px;margin:12px 0;display:flex;gap:8px;align-items:center}
 .sign-in .help {color:#23443b;background:#f2f7f3}
@@ -97,7 +93,6 @@
   .role-check {right:4px;top:4px}
   .sign-in {padding-top:24px}
   .password-label {margin-top:17px}
-  .sign-in .demo-note {font-size:11px}
 }
 @media(min-width:851px) and (min-aspect-ratio:19/10){
   .paper-flight {top:-19%;width:28%}

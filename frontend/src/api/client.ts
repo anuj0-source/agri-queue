@@ -1,57 +1,49 @@
 import type { ApiEnvelope } from '../types/api';
 
-const TOKEN_KEY = 'vidya_setu_token';
+// Remove the old browser-readable JWT when upgrading an existing tab.
+sessionStorage.removeItem('vidya_setu_token');
 
-export function getStoredToken(): string | null {
-  return sessionStorage.getItem(TOKEN_KEY);
+let proof: string | null = null;
+const sessions = typeof BroadcastChannel === 'function' ? new BroadcastChannel('vidya-setu-session') : null;
+if (sessions) sessions.onmessage = () => window.location.reload();
+
+export function sessionProof() {
+  return proof;
 }
 
-export function setStoredToken(token: string | null): void {
-  if (token) {
-    sessionStorage.setItem(TOKEN_KEY, token);
-  } else {
-    sessionStorage.removeItem(TOKEN_KEY);
-  }
-}
-
-export function expireSession(token: string | null) {
-  if (!token || token !== getStoredToken()) return;
-  setStoredToken(null);
+export function expireSession(previous: string | null) {
+  if (!previous || previous !== proof) return;
+  proof = null;
   window.dispatchEvent(new Event('session-expired'));
 }
 
-function checkSession(response: Response, token: string | null) {
-  if (response.status === 401 && response.headers.get('WWW-Authenticate')?.startsWith('Bearer')) {
-    expireSession(token);
-  }
+export function clearSession() {
+  proof = null;
+  sessions?.postMessage('signed-out');
 }
 
-export async function revokeSession(token: string) {
-  const response = await fetch('/api/v1/auth/logout', {
-    method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + token },
-  });
-  if (!response.ok && response.status !== 401) throw new Error('Logout failed');
+export async function sessionFetch(path: string, options: RequestInit = {}) {
+  const previous = proof;
+  const headers = new Headers(options.headers);
+  if (previous) headers.set('X-CSRF-Token', previous);
+  const response = await fetch('/api/v1' + path, {...options, credentials: 'same-origin', headers});
+  if ((response.status === 401 && response.headers.has('WWW-Authenticate')) ||
+      response.headers.has('X-Session-Changed')) {
+    expireSession(previous);
+  }
+  return response;
 }
 
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<ApiEnvelope<T>> {
-  const token = getStoredToken();
   const headers = new Headers(options.headers);
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
   if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const response = await fetch(`/api/v1${path}`, {
-    ...options,
-    headers,
-  });
-
-  checkSession(response, token);
+  const response = await sessionFetch(path, {...options, headers});
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     if (!response.ok) {
@@ -65,15 +57,16 @@ export async function apiRequest<T>(
     const msg = payload?.error?.message || `Request failed (${response.status})`;
     throw new Error(msg);
   }
+  if (path === '/auth/login' || path === '/auth/me') {
+    proof = response.headers.get('X-CSRF-Token');
+    if (!proof) throw new Error('Session setup failed. Please refresh the page.');
+    if (path === '/auth/login') sessions?.postMessage('signed-in');
+  }
   return payload;
 }
 
 export async function downloadFile(path: string, filename: string): Promise<void> {
-  const token = getStoredToken();
-  const response = await fetch(`/api/v1${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  checkSession(response, token);
+  const response = await sessionFetch(path);
   if (!response.ok) {
     const error = await response.json().catch(() => null);
     throw new Error(error?.error?.message || `Download failed (${response.status})`);

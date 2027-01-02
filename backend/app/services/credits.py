@@ -1,5 +1,5 @@
 from sqlalchemy import select
-from app.models.workflows import CreditEntry, CreditTarget
+from app.models.workflows import CreditEntry
 
 
 def aggregate(rows):
@@ -10,10 +10,9 @@ def aggregate(rows):
 
 
 def ledger(db,e):
-    target = db.get(CreditTarget,e.course_id)
     rows = db.scalars(select(CreditEntry).where(CreditEntry.enrolment_id==e.id)
                       .order_by(CreditEntry.semester,CreditEntry.code)).all()
-    return dict(**aggregate(rows),required=target.required if target else None,
+    return dict(**aggregate(rows),
         terms=[dict(semester=t,cumulative=aggregate([x for x in rows if x.semester<=t])["gpa"],**aggregate([x for x in rows if x.semester==t]))
                for t in sorted({x.semester for x in rows})],
         entries=[dict(id=r.id,semester=r.semester,title=r.title,code=r.code,

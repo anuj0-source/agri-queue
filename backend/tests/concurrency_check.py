@@ -20,13 +20,16 @@ def main():
                           VIDYA_SETU_DATABASE_URL="sqlite:///"+str(Path(tmp)/"load.db"))
         from app.main import app
         from fastapi.testclient import TestClient
-        from app.core.database import engine
+        from app.core.database import engine, SessionLocal
+        from tests.seed import seed_initial_data
         from app.models.student import Enrolment, StudentIdentity
         from app.core.security import hash_apaar_id, mask_apaar_id
         from datetime import date
         from sqlalchemy import insert
         with TestClient(app) as client:
-            data=client.post("/api/v1/auth/login",json={"email":"admin@aicte-india.org","password":"Aicte@2026"}).json()["data"]
+            with SessionLocal() as session:
+                seed_initial_data(session)
+            data=client.post("/api/v1/auth/token",json={"email":"admin@aicte-india.org","password":"Aicte@2026"}).json()["data"]
             headers={"Authorization":"Bearer "+data["access_token"]}
             with engine.begin() as conn:
                 for start in range(1000,1000+args.students,500):

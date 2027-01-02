@@ -122,8 +122,8 @@ class Redeem(BaseModel):
 
 
 def password(value):
-    if len(value) < 10 or len(value.encode()) > 72:
-        raise HTTPException(422, "Choose at least 10 characters and no more than 72 bytes.")
+    if len(value) < 6 or len(value.encode()) > 72:
+        raise HTTPException(422, "Choose at least 6 characters and no more than 72 bytes.")
     return hash_password(value)
 
 

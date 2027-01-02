@@ -50,8 +50,6 @@ def test_migrate(client,db_session):
     assert client.put(url,headers=h,json=grade).is_success
     assert client.put(url,headers=h,json=grade).status_code==409
     assert client.put(url,headers=h,json=dict(grade,code="MA",credits=1,points=6)).is_success
-    assert client.put(base+"/credit-target/1",headers=h,json={"required":10}).is_success
-    assert client.get(base+"/credit-target",headers=h).json()["data"]["1"]==10
     url=base+"/transfers"
     req=dict(source=1,destination=c.id,reason="Moving home",consent=True)
     r=client.post(url,headers=student,json=req)
@@ -97,14 +95,14 @@ def test_graduation_grades(client,db_session):
     grade=dict(semester=1,code="CS",title="Programming",credits=3,points=3)
     assert client.put(url,headers=h,json=grade).is_success
     assert "failing" in graduation_block(db_session,e)
-    assert client.put(base+"/credit-target/1",headers=h,json={"required":4}).is_success
     entry=ledger(db_session,e)["entries"][0]
     assert client.put(url,headers=h,json=dict(grade,id=entry["id"],points=8)).is_success
-    assert "required credits" in graduation_block(db_session,e)
-    assert client.put(url,headers=h,json=dict(grade,code="MA",points=4,credits=1)).is_success
+    assert "Semester 2 results missing" in graduation_block(db_session,e)
+    assert client.put(url,headers=h,json=dict(grade,semester=2,code="MA",points=4,credits=1)).is_success
     assert graduation_block(db_session,e) is None
     assert client.delete(url+"/"+str(entry["id"]),headers=h).is_success
     assert ledger(db_session,e)["earned"]==1
+    assert "Semester 1 results missing" in graduation_block(db_session,e)
 
 
 

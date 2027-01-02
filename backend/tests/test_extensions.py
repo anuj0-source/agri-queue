@@ -67,7 +67,7 @@ def test_progress_and_certificate(client,db_session):
     advance(db_session,today=date(2027,3,1))
     db_session.commit()
     assert e.current_semester==1
-    data=dict(award="B.Tech",graduated="2026-12-01",credits_confirmed=True)
+    data=dict(award="B.Tech",graduated="2026-12-01")
     assert change("RESUME",semester=1,note="Passed").status_code==409
     timeline=base+"/students/1/timeline"
     for row in client.get(timeline,headers=inst).json()["data"][0]["subjects"]:
@@ -84,7 +84,16 @@ def test_progress_and_certificate(client,db_session):
     plan = db_session.get(Schedule,e.course_id)
     plan.maximum,plan.months = 2, 1
     db_session.commit()
-    assert change("GRADUATE",**dict(data,credits_confirmed=False)).status_code==422
+    assert change("GRADUATE",**data).status_code==409
+    grades = base+f"/credits/{e.id}"
+    for sem, points in [(1,3),(2,8)]:
+        grade = dict(semester=sem,code=f"CS{sem}",title="Computing",credits=1,points=points)
+        assert client.put(grades,headers=inst,json=grade).is_success
+    assert change("GRADUATE",**data).status_code==409
+    record=client.get(timeline,headers=inst).json()["data"][0]
+    failed=record["grade_backlogs"][0]
+    assert failed["code"]=="CS1" and not record["graduation_eligible"]
+    assert client.put(grades,headers=inst,json=dict(grade,id=failed["id"],semester=1,code="CS1",points=4)).is_success
     assert change("GRADUATE",**data).is_success
     assert e.enrolment_status=="COMPLETED"
     assert change("ALUMNI",alumni="Employed").is_success

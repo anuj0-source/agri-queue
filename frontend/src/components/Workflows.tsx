@@ -68,7 +68,7 @@ export function Redeem({back,forgot,institution}:{back:()=>void;forgot:boolean;i
       {!request && <>
         <label>One-time code<input required name="code" minLength={16} autoComplete="off"/></label>
         {mail && <label>Authenticator code if enabled<input name="otp" inputMode="numeric" maxLength={6}/></label>}
-        <label>New password<input required type="password" name="next_password" minLength={10} autoComplete="new-password" placeholder="10 or more characters"/></label>
+        <label>New password<input required type="password" name="next_password" minLength={6} autoComplete="new-password" placeholder="6 or more characters"/></label>
       </>}
       {error && <p role="alert">{error}</p>}
       <button className="submit" disabled={busy}>{request?'Email reset code':'Set password'}</button>
@@ -443,7 +443,7 @@ export function Security({admin,studentEmail}:{admin:boolean;studentEmail?:strin
           <Button type="submit" value={mfa?'disable':key?'enable':'setup'}>{mfa?'Disable authenticator':key?'Verify and enable':'Set up authenticator'}</Button>
           <Button type="submit" variant="outline" value="recovery">Replace recovery code</Button>
         </div>
-        <label>New password<input name="next_password" type="password" minLength={10} placeholder="Only for password changes" autoComplete="new-password"/></label>
+        <label>New password<input name="next_password" type="password" minLength={6} placeholder="Only for password changes (6+ characters)" autoComplete="new-password"/></label>
         <Button type="submit" variant="outline" value="password">Change password</Button>
       </form>
       {error && <p role="alert">{error}</p>}

@@ -240,7 +240,6 @@ class ProgressAction(BaseModel):
     semester: int = Field(1, ge=1, le=12)
     subjects: list[str] = Field(default_factory=list, max_length=100)
     marks: int | None = Field(None,ge=0,le=100)
-    credits_confirmed: bool = False
     note: str = Field("",max_length=200)
     award: str = Field("",max_length=150)
     graduated: date | None = None
@@ -302,8 +301,6 @@ def progress(eid: int, data: ProgressAction, user: User = Depends(registrar), db
         block = graduation_block(db,e)
         if block or p.serial:
             raise HTTPException(409,block or "A certificate has already been issued.")
-        if not data.credits_confirmed:
-            raise HTTPException(422,"Confirm completion of all required subjects and credits.")
         earliest = earliest_completion(db.get(Schedule,e.course_id))
         if not data.graduated or data.graduated < earliest:
             raise HTTPException(422,f"The earliest completion date is {earliest}.")
@@ -330,7 +327,7 @@ def progress(eid: int, data: ProgressAction, user: User = Depends(registrar), db
             raise HTTPException(422,"Select a graduate and alumni status.")
         p.alumni = data.alumni
     audit(db,user,"ENROLMENT",eid,"ACADEMIC_"+action,dict(enrolment_status=e.enrolment_status,
-          current_semester=e.current_semester,backlogs=p.backlogs,credits_confirmed=data.credits_confirmed,serial=p.serial or old_serial,alumni=p.alumni))
+          current_semester=e.current_semester,backlogs=p.backlogs,serial=p.serial or old_serial,alumni=p.alumni))
     notify(db,"STUDENT_UPDATE",f"{e.course.branch} · {action.lower()} recorded.", student=e.student_identity_id)
     notify(db,"SYNC","",institution=e.institution_id)
     notify(db,"SYNC","")

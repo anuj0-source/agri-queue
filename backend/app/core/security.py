@@ -28,6 +28,15 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
+SESSION_COOKIE = "vidya_setu_session"
+COOKIE_PATH = "/api/v1"
+
+
+def csrf_token(token: str) -> str:
+    """Bind a readable CSRF proof to this exact HttpOnly session."""
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
 ISSUER = "vidya-setu"
 AUDIENCE = "vidya-setu-api"
 # Local installs without a configured key expire all sessions on process restart.

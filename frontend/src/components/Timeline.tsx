@@ -114,8 +114,7 @@ function AcademicRecord({term,manage}:{term:Term;manage?:boolean}){
         setBusy(true);fail('');
         try{
           await apiRequest('/progress/'+term.id,{method:'POST',body:JSON.stringify({...fields,action,
-            subjects:fields.subject?[fields.subject]:[],marks:fields.marks?Number(fields.marks):null,
-            credits_confirmed:fields.confirmed==='on'})});
+            subjects:fields.subject?[fields.subject]:[],marks:fields.marks?Number(fields.marks):null})});
           window.dispatchEvent(new Event('academic-update'));
         }catch(e){fail(e instanceof Error?e.message:'Unable to save.')}
         finally{setBusy(false)}
@@ -138,7 +137,6 @@ function AcademicRecord({term,manage}:{term:Term;manage?:boolean}){
           {term.earliest && <p>Earliest completion date · {term.earliest}</p>}
           <label>Award title<input name="award" required maxLength={150} placeholder="Full qualification title"/></label>
           <label>Completion date<input type="date" name="graduated" min={term.earliest && term.earliest>term.admitted?term.earliest:term.admitted} required/></label>
-          <label><input type="checkbox" name="confirmed" required/> I have checked all semesters, subject results and required credits.</label>
         </>:action==='ALUMNI'?<label>After graduation<Dropdown name="alumni" defaultValue={p?.alumni}>
           {['Employed','Further study','Seeking work','Self-employed','Other'].map(s=><option key={s}>{s}</option>)}
         </Dropdown></label>:<label>Reason<input name="note" required maxLength={200}/></label>}

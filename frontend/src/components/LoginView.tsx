@@ -1,9 +1,9 @@
 import { Redeem } from './Workflows';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { AlertCircle, ArrowRight, Eye, EyeOff, Check, LockKeyhole, Mail } from 'lucide-react';
 import { CampusScene } from './CampusScene';
 import { MetricArt } from './MetricArt';
-import { apiRequest, setStoredToken } from '../api/client';
+import { apiRequest } from '../api/client';
 import type { UserProfile } from '../types/api';
 import { VidyaSetuLogo } from './BrandLogo';
 
@@ -13,33 +13,12 @@ interface LoginViewProps {
 
 type RoleTab = 'INSTITUTION' | 'AICTE' | 'STUDENT';
 
-const ROLE_PRESETS: Record<RoleTab, { email: string; password: string }> = {
-  INSTITUTION: {
-    email: 'registrar@piet.edu.in',
-    password: 'Inst@2026',
-  },
-  AICTE: {
-    email: 'admin@aicte-india.org',
-    password: 'Aicte@2026',
-  },
-  STUDENT: {
-    email: 'aarav.sharma@student.vidyasetu.in',
-    password: 'Student@2026',
-  },
-};
-
 export function LoginView({ onLoginSuccess }: LoginViewProps) {
-  const [demo,setDemo]=useState(false);
   const [otp,setOtp]=useState('');
   const [challenge,setChallenge]=useState(false);
   const [roleTab, setRoleTab] = useState<RoleTab>('INSTITUTION');
-  const [typedEmail,setEmail]=useState<string>();
-  const [typedPassword,setPassword]=useState<string>();
-  const email=typedEmail??(demo?ROLE_PRESETS[roleTab].email:'');
-  const password=typedPassword??(demo?ROLE_PRESETS[roleTab].password:'');
-  useEffect(()=>{
-    apiRequest<{demo:boolean}>('/health').then(r=>setDemo(r.data.demo)).catch(()=>{});
-  },[]);
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
   const [visible, setVisible] = useState(false);
   const [forgot,setForgot] = useState(false);
   const [showForgotInfo, setShowForgotInfo] = useState(false);
@@ -51,8 +30,8 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
     setRoleTab(next);setChallenge(false);setOtp('');
     setError(null);
     setShowForgotInfo(false);
-    setEmail(undefined);
-    setPassword(undefined);
+    setEmail('');
+    setPassword('');
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -60,11 +39,10 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
     setError(null);
     setLoading(true);
     try {
-      const res = await apiRequest<{ access_token: string; user: UserProfile }>('/auth/login', {
+      const res = await apiRequest<{ user: UserProfile }>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password, otp }),
       });
-      setStoredToken(res.data.access_token);
       onLoginSuccess(res.data.user);
     } catch (err) {
       if(err instanceof Error && /authenticator|code already used/i.test(err.message))setChallenge(true);
@@ -133,7 +111,6 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
         </div>
         {challenge && <label>Authenticator code<input inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={e=>setOtp(e.target.value)} required/></label>}
         <button className="submit" disabled={loading}>{loading ? 'Signing in…' : 'Sign In'}<ArrowRight size={18}/></button>
-        {demo && <div className="demo-note"><span>Demo</span>{roleTab === 'STUDENT' ? 'Aarav Sharma' : roleTab === 'AICTE' ? 'AICTE administrator' : 'PIET Pune'} credentials prefilled</div>}
         {roleTab !== 'AICTE' && <button type="button" className="activate-link" onClick={()=>{setForgot(false);setShowForgotInfo(true)}}>Activate {roleTab === 'INSTITUTION' ? 'institution' : 'student'} account <ArrowRight size={15}/></button>}
       </form>}
       <small>All India Council for Technical Education</small>

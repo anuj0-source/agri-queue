@@ -35,7 +35,7 @@ export function StudentWalletView({
   user: UserProfile;
   onLogout: () => void;
 }) {
-  const storageScope = `vs:student:${user.id}`;
+  const storageScope = `vs:v2:student:${user.id}`;
   const [activeNav, setActiveNav] = useSessionState<StudentNav>(`${storageScope}:nav`, 'dashboard');
   const [profileTab, setProfileTab] = useSessionState<ProfileTab>(`${storageScope}:tab`, 'overview');
   const [showCorrectionModal, setShowCorrectionModal] = useSessionState<boolean>(`${storageScope}:modal:corr`, false);

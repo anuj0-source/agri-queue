@@ -209,6 +209,9 @@ def test_result_progression(client, db_session, monkeypatch):
     assert not timeline()["grade_backlogs"]
     assert e.current_semester==2
     assert "CS201" in graduation_block(db_session,e)
+    publish(2,19)
+    assert "failing subject grades: CS201" in graduation_block(db_session,e)
+    assert not timeline()["graduation_eligible"]
     publish(2,20)
     assert graduation_block(db_session,e) is None
     history = timeline()

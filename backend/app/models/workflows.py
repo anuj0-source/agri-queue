@@ -163,12 +163,6 @@ class CreditEntry(Base):
     transferred: Mapped[bool] = mapped_column(default=False)
 
 
-class CreditTarget(Base):
-    __tablename__ = "course_credit_targets"
-    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"),primary_key=True)
-    required: Mapped[float]
-
-
 class SemesterRule(Base):
     __tablename__ = "semester_rules"
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), primary_key=True)

@@ -75,7 +75,7 @@ export function AicteDashboard({
   user: UserProfile;
   onLogout: () => void;
 }) {
-  const storageScope = `vs:aicte:${user.id}`;
+  const storageScope = `vs:v2:aicte:${user.id}`;
   const { ask, confirmation } = useConfirmation();
   const [activeNav, setActiveNav] = useSessionState<AicteNav>(`${storageScope}:nav`, 'dashboard');
   const [overview, setOverview] = useState<NationalOverview | null>(null);

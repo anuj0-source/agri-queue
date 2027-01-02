@@ -9,14 +9,14 @@ from app.routers.accounts import password, audit
 
 
 def main():
-    if get_settings().ENVIRONMENT in ("development", "test"):
-        raise SystemExit("Local demo accounts already exist.")
+    if get_settings().ENVIRONMENT == "test":
+        raise SystemExit("Use test fixtures in the test environment.")
     with SessionLocal() as db:
         if db.scalar(select(User.id).where(User.role=="AICTE_ADMIN")):
             raise SystemExit("An AICTE administrator already exists.")
         email = TypeAdapter(EmailStr).validate_python(input("Administrator email: ").strip().lower())
         name = input("Full name: ").strip()
-        secret = getpass("Initial password (at least 10 characters): ")
+        secret = getpass("Initial password (at least 6 characters): ")
         if not name or getpass("Repeat password: ") != secret:
             raise SystemExit("Missing name or password mismatch.")
         user = User(role="AICTE_ADMIN",email=email,full_name=name,password_hash=password(secret))

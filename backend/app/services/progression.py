@@ -43,16 +43,9 @@ def graduation_block(db,e):
     if hold(e) or db.scalar(select(SubjectBacklog.id).where(
             SubjectBacklog.enrolment_id==e.id,SubjectBacklog.cleared.is_(None))):
         return "Clear all subjects and resume progression first."
-    from app.services.credits import ledger
-    grades = ledger(db,e)
-    block = result_block(db, e, e.current_semester)
-    if block:
-        return block
-    if grades["required"] and grades["earned"] < grades["required"]:
-        return f"Earned {grades['earned']:g} of {grades['required']:g} required credits."
     if e.current_semester != plan.maximum:
         return f"Graduation requires semester {plan.maximum}."
-    return None
+    return result_block(db, e, plan.maximum, graduation=True)
 
 
 def earliest_completion(plan):

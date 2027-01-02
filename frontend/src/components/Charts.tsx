@@ -8,17 +8,16 @@ export function DonutBreakdownChart({
   items: Array<{ label: string; value: number }>;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
-  const total = Math.max(
-    1,
-    items.reduce((acc, it) => acc + it.value, 0)
-  );
+  const total = items.reduce((acc, it) => acc + it.value, 0);
+  const fraction = (value: number) => total > 0 ? value / total : 0;
+  const selected = hovered === null ? undefined : items[hovered];
   const radius = 50;
   const circumference = 2 * Math.PI * radius;
   const segments = items.reduce<
     Array<{ label: string; value: number; dash: number; offset: number; color: string }>
   >((acc, item, idx) => {
-    const pct = item.value / total;
-    const prevSum = acc.reduce((sum, seg) => sum + seg.value / total, 0);
+    const pct = fraction(item.value);
+    const prevSum = acc.reduce((sum, seg) => sum + fraction(seg.value), 0);
     acc.push({
       label: item.label,
       value: item.value,
@@ -53,17 +52,17 @@ export function DonutBreakdownChart({
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
           <span className="text-lg font-extrabold text-slate-900 tabular-nums">
-            {hovered !== null ? items[hovered]?.value : total}
+            {selected?.value ?? total}
           </span>
           <span className="text-[10px] font-semibold text-slate-500 max-w-[68px] truncate">
-            {hovered !== null ? items[hovered]?.label : 'Total'}
+            {selected?.label ?? 'Total'}
           </span>
         </div>
       </div>
 
       <div className="flex-1 min-w-[140px] space-y-2">
         {items.map((item, idx) => {
-          const pct = Math.round((item.value / total) * 100);
+          const pct = Math.round(fraction(item.value) * 100);
           return (
             <div
               key={item.label}

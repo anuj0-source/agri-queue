@@ -1,4 +1,4 @@
-"""Idempotent realistic seed data for VIDYA-SETU development & demonstration."""
+"""Synthetic fixtures for isolated tests."""
 
 from datetime import date
 from sqlalchemy import func, select
@@ -14,6 +14,9 @@ from app.services.enrolment_service import create_enrolment_record
 
 def seed_initial_data(db: Session) -> None:
     """Populate realistic AICTE, institution, course, and student demo records if DB is empty."""
+    from app.core.config import get_settings
+    if get_settings().ENVIRONMENT != "test":
+        raise RuntimeError("Only test databases may use synthetic fixtures.")
     existing_users = db.execute(select(func.count(User.id))).scalar_one()
     if existing_users > 0:
         return
