@@ -1,8 +1,11 @@
-import {useEffect} from 'react';
+import {createContext, useEffect} from 'react';
+
+export const ToastHost = createContext<(node: HTMLDivElement | null) => void>(() => {});
 
 export type ToastKind = 'success' | 'error' | 'warning' | 'info';
-export interface ToastItem { id: number; kind: ToastKind; title: string; message: string; duration: number }
+export interface ToastItem { id: number; kind: ToastKind; title: string; artwork?: 'mail'; message: string; duration: number }
 
+type Options = { title?: string; duration?: number; artwork?: 'mail' };
 let items: ToastItem[] = [];
 let seq = 0;
 const listeners = new Set<() => void>();
@@ -14,20 +17,20 @@ export function dismissToast(id: number) {
   emit();
 }
 
-export function toast(message: string, kind: ToastKind = 'info', opts: { title?: string; duration?: number } = {}) {
+export function toast(message: string, kind: ToastKind = 'info', opts: Options = {}) {
   if (!message) return;
   // Collapse identical toasts already on screen.
   items = items.filter((t) => !(t.message === message && t.kind === kind));
   const id = ++seq;
   const duration = opts.duration ?? (kind === 'error' ? 7000 : kind === 'warning' ? 6500 : 4500);
-  items = [...items, { id, kind, message, title: opts.title ?? TITLES[kind], duration }].slice(-5);
+  items = [...items, { id, kind, message, artwork: opts.artwork, title: opts.title ?? TITLES[kind], duration }].slice(-5);
   emit();
   return id;
 }
-toast.success = (m: string, o?: { title?: string; duration?: number }) => toast(m, 'success', o);
-toast.error = (m: string, o?: { title?: string; duration?: number }) => toast(m, 'error', o);
-toast.warning = (m: string, o?: { title?: string; duration?: number }) => toast(m, 'warning', o);
-toast.info = (m: string, o?: { title?: string; duration?: number }) => toast(m, 'info', o);
+toast.success = (m: string, o?: Options) => toast(m, 'success', o);
+toast.error = (m: string, o?: Options) => toast(m, 'error', o);
+toast.warning = (m: string, o?: Options) => toast(m, 'warning', o);
+toast.info = (m: string, o?: Options) => toast(m, 'info', o);
 
 const WARN = /warning|flag|review|mismatch|excess|waiting|not queued|no activation/i;
 

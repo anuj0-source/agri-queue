@@ -51,6 +51,17 @@ def upgrade_progress(bind):
             conn.exec_driver_sql("ALTER TABLE academic_progress ADD COLUMN IF NOT EXISTS delay INTEGER NOT NULL DEFAULT 0")
 
 
+def upgrade_marks(bind):
+    with bind.begin() as conn:
+        if conn.dialect.name == "sqlite":
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
+        columns = {col["name"] for col in inspect(conn).get_columns("credit_entries")}
+        guard = "IF NOT EXISTS " if conn.dialect.name == "postgresql" else ""
+        for name in ("marks", "max_marks"):
+            if name not in columns:
+                conn.exec_driver_sql(f"ALTER TABLE credit_entries ADD COLUMN {guard}{name} FLOAT")
+
+
 def prepare_indexes(bind):
     # Explicit DDL also covers existing databases. SQLite cannot reflect expression indexes.
     with bind.begin() as conn:

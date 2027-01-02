@@ -226,6 +226,10 @@ def process_bulk_upload(
                     raise ValueError("Archived or pending enrolment cannot be overwritten by upload.")
                 if row.get("current_semester") in ("", None):
                     current_semester = existing_enr.current_semester
+                from app.services.grading import managed, result_block
+                if current_semester != existing_enr.current_semester and (managed(db,existing_enr.course_id) or
+                        result_block(db,existing_enr,existing_enr.current_semester)):
+                    raise ValueError("Use semester promotion or the repeat workflow for graded students.")
                 if row.get("enrolment_status") in ("", None):
                     enrolment_status = existing_enr.enrolment_status
                 if enrolment_status=="COMPLETED" and existing_enr.enrolment_status!="COMPLETED":

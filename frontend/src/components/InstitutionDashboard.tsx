@@ -1,9 +1,10 @@
 import {Dropdown} from './Dropdown';
-import { Invitations } from './Invitations';
 import { useToastBridge } from './toastStore';
 import { FormModal, FormSection } from './FormModal';
 import { useLocalState, usePersistedDraft, useSessionState } from './usePersistedDraft';
 import { ReportLibrary } from './ReportLibrary';
+import {Performance} from './Performance';
+import {SemesterResults} from './SemesterResults';
 import {CreditTargets} from './Credits';
 import {UploadPreview,type Preview} from './UploadPreview';
 import { Progression } from './Workflows';
@@ -20,16 +21,11 @@ import {
   CheckCircle2,
   CloudUpload,
   Download,
-  FileSpreadsheet,
-
-  LayoutDashboard,
   Pencil,
   Plus,
   Settings2,
-  ShieldAlert,
   Upload,
   UserPlus,
-  Users,
   X,
 } from 'lucide-react';
 import { useConfirmation } from './useConfirmation';
@@ -61,6 +57,8 @@ type EditStudentDraft = {
   academic_year: string;
   full_name: string;
   dob: string;
+  email: string;
+  can_edit_email: boolean;
   institution_student_id: string;
   gender: string;
   course_id: string;
@@ -86,6 +84,8 @@ const EMPTY_EDIT_STUDENT: EditStudentDraft = {
   academic_year: '',
   full_name: '',
   dob: '',
+  email: '',
+  can_edit_email: false,
   institution_student_id: '',
   gender: '',
   course_id: '',
@@ -194,6 +194,7 @@ export function InstitutionDashboard({
   const [preview,setPreview]=useState<Preview|null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [resultsMode, setResultsMode] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadResult, setUploadResult] = useState<BulkUploadResult | null>(null);
 
@@ -398,6 +399,8 @@ export function InstitutionDashboard({
       academic_year: s.academic_year,
       full_name: s.full_name,
       dob: s.dob,
+      email: '',
+      can_edit_email: false,
       institution_student_id: s.institution_student_id,
       gender: s.gender ?? '',
       course_id: String(s.course_id),
@@ -412,6 +415,20 @@ export function InstitutionDashboard({
       clearEditStudentDraft(base);
     }
     setActiveModal('edit-student');
+    if (s.enrolment_status === 'ACTIVE' || s.enrolment_status === 'COMPLETED') {
+      void apiRequest<{ email: string; status: string; eligible: boolean }>(`/accounts/invitations/${s.id}`)
+        .then((res) => {
+          const editable = res.data.eligible && res.data.status !== 'Activated';
+          const withEmail = { ...base, email: res.data.email, can_edit_email: editable };
+          setEditBaseline(withEmail);
+          setEditDraft((prev) =>
+            prev.enrolment_id === s.id
+              ? { ...prev, email: prev.email || res.data.email, can_edit_email: editable }
+              : prev
+          );
+        })
+        .catch(() => {});
+    }
   }
 
   async function handleUpdateStudentStatus(e: FormEvent<HTMLFormElement>) {
@@ -420,6 +437,13 @@ export function InstitutionDashboard({
     setError(null);
     setSubmittingModal(true);
     try {
+      const nextEmail = editDraft.email.trim();
+      if (editDraft.can_edit_email && nextEmail && nextEmail !== editBaseline.email) {
+        await apiRequest(`/accounts/invitations/${editDraft.enrolment_id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ email: nextEmail }),
+        });
+      }
       await apiRequest(`/enrolments/${editDraft.enrolment_id}`, {
         method: 'PATCH',
         body: JSON.stringify({
@@ -649,13 +673,13 @@ export function InstitutionDashboard({
     !decisionIds.has(flag.conflicting_enrolment.enrolment_id));
   const pendingIssues = excessCourses + openCorrections + decisions.length + flags.filter(f => f.actionable).length;
   const navItems: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, section: 'Overview' },
-    { id: 'students', label: 'Students', icon: <Users className="h-4 w-4" />, section: 'Academic Records' },
-    { id: 'uploads', label: 'Bulk upload', icon: <Upload className="h-4 w-4" />, section: 'Academic Records' },
-    { id: 'courses', label: 'Courses & intake', icon: <BookOpen className="h-4 w-4" />, section: 'Academic Records' },
-    { id: 'warnings', label: 'Pending issues', icon: <ShieldAlert className="h-4 w-4" />, badge: pendingIssues, section: 'Compliance' },
-    { id: 'profile', label: 'Institution profile', icon: <Settings2 />, section: 'Compliance' },
-    { id: 'reports', label: 'Reports', icon: <FileSpreadsheet className="h-4 w-4" />, section: 'Compliance' },
+    { id: 'dashboard', label: 'Dashboard', section: 'Overview' },
+    { id: 'students', label: 'Students', section: 'Academic Records' },
+    { id: 'uploads', label: 'Bulk upload', section: 'Academic Records' },
+    { id: 'courses', label: 'Courses & intake', section: 'Academic Records' },
+    { id: 'warnings', label: 'Pending issues', badge: pendingIssues, section: 'Compliance' },
+    { id: 'profile', label: 'Institution profile', section: 'Compliance' },
+    { id: 'reports', label: 'Reports', section: 'Compliance' },
   ];
 
   return (
@@ -807,7 +831,6 @@ export function InstitutionDashboard({
         {activeNav === 'students' && (
           <div className="space-y-4">
             {students.some(s => needsDecision(s)) && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">A student already has an active enrolment. Allow or decline the additional course below. Allowing it notifies AICTE.</p>}
-            <Invitations />
             <StudentDirectory
               revision={students}
               history={setHistoryStudent}
@@ -823,6 +846,11 @@ export function InstitutionDashboard({
 
         {activeNav === 'uploads' && (
           <div className="space-y-6">
+            <div className="flex gap-2 flex-wrap" role="group" aria-label="Upload type">
+              <ActionButton aria-pressed={!resultsMode} variant={resultsMode?'outline':'primary'} onClick={()=>setResultsMode(false)}>Student records</ActionButton>
+              <ActionButton aria-pressed={resultsMode} variant={resultsMode?'primary':'outline'} onClick={()=>setResultsMode(true)}>Semester results</ActionButton>
+            </div>
+            {resultsMode ? <SemesterResults courses={intakeSummary}/> : <>
             {preview && selectedFile && <UploadPreview file={selectedFile} initial={preview}
               close={()=>setPreview(null)} done={result=>{
                 setPreview(null); setSelectedFile(null); setUploadResult(result); setMessage('Import confirmed.'); void loadAll();
@@ -1030,6 +1058,7 @@ export function InstitutionDashboard({
                 </tbody>
               </table>
             </div>
+            </>}
           </div>
         )}
 
@@ -1229,11 +1258,12 @@ export function InstitutionDashboard({
           </div>
         )}
 
-        {activeNav === 'reports' && <ReportLibrary/>}
+        {activeNav === 'reports' && <div className="space-y-6"><Performance courses={intakeSummary}/><ReportLibrary/></div>}
       </div>
 
       {/* Add Student Modal */}
       <FormModal
+        scene="enrol"
         open={activeModal === 'add-student'}
         onClose={() => {
           clearStuDraft({ ...stuDefaults, course_id: stuForm.course_id || defaultCourseId });
@@ -1243,7 +1273,7 @@ export function InstitutionDashboard({
         onSubmit={handleAddStudent}
         eyebrow="Academic Records"
         title="Enrol new student"
-        subtitle="Verify the student's 12-digit APAAR identity and record their sanctioned programme admission."
+        subtitle="Add the student’s details and assign a course and seat."
         icon={<UserPlus size={20} />}
         size="lg"
         submitLabel={submittingModal ? 'Saving student…' : 'Save student'}
@@ -1272,7 +1302,7 @@ export function InstitutionDashboard({
         )}
         <FormSection
           title="Student identity"
-          description="Official identity fields are cross-checked against the APAAR registry."
+          description="Enter the 12-digit APAAR ID, name and date of birth as shown on the student’s record."
           columns={3}
         >
           <div>
@@ -1309,6 +1339,16 @@ export function InstitutionDashboard({
             onChange={(v) => setStuForm({ ...stuForm, dob: v })}
             required
           />
+          <div>
+            <label htmlFor="stu-gender">Gender (optional)</label>
+            <Dropdown id="stu-gender" value={stuForm.gender ?? ''}
+              onChange={e => setStuForm({...stuForm, gender:e.target.value || null})}>
+              <option value="">Not specified</option>
+              <option value="Female">Female</option>
+              <option value="Male">Male</option>
+              <option value="Other">Other</option>
+            </Dropdown>
+          </div>
           <div className="vs-field-span-full">
             <InputField
               label="Student Email *"
@@ -1394,6 +1434,7 @@ export function InstitutionDashboard({
 
       {/* Update Student Enrolment Modal */}
       <FormModal
+        scene="edit"
         open={activeModal === 'edit-student' && editDraft.enrolment_id > 0}
         onClose={() => {
           clearEditStudentDraft(editBaseline);
@@ -1402,7 +1443,7 @@ export function InstitutionDashboard({
         onSubmit={handleUpdateStudentStatus}
         eyebrow={`APAAR ${editDraft.masked_apaar} · ${editDraft.academic_year}`}
         title={`Update enrolment — ${editBaseline.full_name || editDraft.full_name}`}
-        subtitle="Every modification is permanently recorded in the tamper-evident audit trail."
+        subtitle="Changes and your reason will appear in the audit history."
         icon={<Pencil size={19} />}
         size="lg"
         submitLabel={submittingModal ? 'Saving changes…' : 'Save changes'}
@@ -1506,6 +1547,17 @@ export function InstitutionDashboard({
               <option value="SUSPENDED">SUSPENDED</option>
             </Dropdown>
           </div>
+          {editDraft.can_edit_email && (
+            <div className="vs-field-span-full">
+              <InputField
+                label="Student Email (for account activation)"
+                type="email"
+                placeholder="student@example.edu"
+                value={editDraft.email}
+                onChange={(email) => setEditDraft({ ...editDraft, email })}
+              />
+            </div>
+          )}
         </FormSection>
 
         <FormSection title="Audit justification" columns={1}>
@@ -1525,6 +1577,7 @@ export function InstitutionDashboard({
 
       {/* Add Course Modal */}
       <FormModal
+        scene="course"
         open={activeModal === 'add-course'}
         onClose={() => {
           clearCourseDraft(courseDefaults);
@@ -1533,7 +1586,7 @@ export function InstitutionDashboard({
         onSubmit={handleAddCourse}
         eyebrow="Courses & Intake"
         title="Configure course & approved intake"
-        subtitle="Register an AICTE-approved programme cohort and its sanctioned seat limits."
+        subtitle="Set the programme, admission year and seat limits."
         icon={<BookOpen size={20} />}
         size="md"
         submitLabel={submittingModal ? 'Adding course…' : 'Add course'}
@@ -1609,6 +1662,7 @@ export function InstitutionDashboard({
 
       {/* Edit Intake Modal */}
       <FormModal
+        scene="intake"
         open={activeModal === 'edit-intake' && intakeDraft.course_id > 0}
         onClose={() => {
           clearIntakeDraft(intakeBaseline);
@@ -1660,6 +1714,7 @@ export function InstitutionDashboard({
 
       {/* Edit Institution Contact Profile Modal */}
       <FormModal
+        scene="contact"
         open={activeModal === 'edit-profile' && Boolean(institution)}
         onClose={() => {
           clearProfileDraft(profileDefaults);
@@ -1668,7 +1723,7 @@ export function InstitutionDashboard({
         onSubmit={handleUpdateProfile}
         eyebrow={institution?.aicte_code ?? 'Institution Profile'}
         title="Edit contact details"
-        subtitle="Keep official correspondence details current for regulatory notices and student queries."
+        subtitle="Update where students and AICTE can reach your institution."
         icon={<Settings2 size={19} />}
         size="md"
         submitLabel={submittingModal ? 'Saving profile…' : 'Save profile'}

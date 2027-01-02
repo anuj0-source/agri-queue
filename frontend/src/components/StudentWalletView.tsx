@@ -12,8 +12,7 @@ import {
   Plus,
   Printer,
 
-  UserCircle2,
-} from 'lucide-react';
+  } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import type { StudentWalletData, UserProfile } from '../types/api';
 import { AppShell, type NavItem } from './AppShell';
@@ -132,8 +131,8 @@ export function StudentWalletView({
   }
 
   const navItems: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <UserCircle2 className="h-4 w-4" />, section: 'Academic Identity' },
-    { id: 'profile', label: 'Student profile', icon: <FileText className="h-4 w-4" />, section: 'Academic Identity' },
+    { id: 'dashboard', label: 'Dashboard', section: 'Academic Identity' },
+    { id: 'profile', label: 'Student profile', section: 'Academic Identity' },
   ];
 
 
@@ -141,6 +140,7 @@ export function StudentWalletView({
   return (
     <AppShell
       user={user}
+      studentGender={wallet?.identity.gender??null}
       title="Student Dashboard"
       subtitle="Academic history and profile corrections"
       navItems={navItems}
@@ -171,7 +171,7 @@ export function StudentWalletView({
                 </div>
               </section>
 
-              <Timeline identity={wallet.identity.id} />
+              <Timeline identity={wallet.identity.id} selected={primaryEnr?.id} />
             </div>
 
             <div className="lg:col-span-4 vs-card p-6 space-y-3 h-fit">
@@ -323,6 +323,7 @@ export function StudentWalletView({
       </div>
 
       <FormModal
+        scene="correction"
         open={showCorrectionModal && Boolean(primaryEnr) && !['REMOVED','TRANSFERRED'].includes(primaryEnr?.enrolment_status??'')}
         onClose={() => {
           clearCorrDraft(CORR_DEFAULTS);
@@ -331,7 +332,7 @@ export function StudentWalletView({
         onSubmit={handleSubmitCorrection}
         eyebrow={primaryEnr ? `${primaryEnr.institution_name} · ${primaryEnr.academic_year}` : 'Student Profile'}
         title="Request record correction"
-        subtitle="Your institution's registrar will verify supporting details and record the decision in the audit trail."
+        subtitle="Choose the field to correct and explain the change to your registrar."
         icon={<FileText size={19} />}
         size="md"
         submitLabel={submittingCorr ? 'Submitting…' : 'Submit correction request'}

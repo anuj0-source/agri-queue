@@ -477,7 +477,7 @@ def test_phase4_advanced_excel_and_executive_bundle_reports(client):
     assert wb["Institutions"].max_row >= 4
 
 
-def test_end_to_end_workflow(client):
+def test_end_to_end_workflow(client, db_session, monkeypatch):
     aicte_headers = auth_headers(client, "admin@aicte-india.org", "Aicte@2026")
 
     # 1. AICTE registers a new institution with its admin account
@@ -495,16 +495,27 @@ def test_end_to_end_workflow(client):
             "contact_email": "info@cit.edu.in",
             "contact_phone": "+91-44-24501100",
             "approval_status": "APPROVED",
-            "admin_email": "registrar@cit.edu.in",
             "admin_name": "Dr. Kavya Subramanian",
-            "admin_password": "CitAdmin@2026",
         },
     )
     assert reg.status_code == 201
     inst_id = reg.json()["data"]["id"]
 
+    from app.services import activation_mail
+    messages = []
+    monkeypatch.setattr(activation_mail, "transmit", messages.append)
+    assert activation_mail.deliver_one(db_session)
+    assert messages[0]["To"] == "info@cit.edu.in"
+    plain = messages[0].get_body(("plain",)).get_content()
+    assert "Activate institution account" in plain
+    code = plain.splitlines()[2]
+    assert code not in reg.text
+    form = dict(email="info@cit.edu.in", code=code, next_password="CitAdmin@2026")
+    assert client.post("/api/v1/accounts/redeem", json=form).is_success
+    assert client.post("/api/v1/accounts/redeem", json=form).status_code == 400
+
     # 2. Institution logs in & updates contact profile
-    cit_headers = auth_headers(client, "registrar@cit.edu.in", "CitAdmin@2026")
+    cit_headers = auth_headers(client, "info@cit.edu.in", "CitAdmin@2026")
     prof = client.put(
         f"/api/v1/institutions/{inst_id}",
         headers=cit_headers,

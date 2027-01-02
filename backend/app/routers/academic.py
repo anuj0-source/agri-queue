@@ -16,6 +16,7 @@ from app.models.workflows import CreditEntry, CreditTarget, Transfer, Schedule
 from app.routers.workflows import audit, registrar
 from app.services.admissions import admission_changed, notify
 from app.services.credits import ledger
+from app.services.grading import review_required
 from app.services.enrolment_service import create_enrolment_record, EnrolmentValidationError
 from app.services.intake_service import compute_course_intake_status
 from app.services.progression import hold, local_date
@@ -29,6 +30,8 @@ class Grade(BaseModel):
     title: str = Field(min_length=1,max_length=150)
     credits: float = Field(gt=0,le=60,multiple_of=0.5)
     points: float = Field(ge=0,le=10,multiple_of=0.01)
+    marks: float | None = Field(None,ge=0,le=100000,multiple_of=0.01)
+    max_marks: float | None = Field(None,gt=0,le=100000,multiple_of=0.01)
     id: int | None = None
 
 
@@ -48,6 +51,22 @@ def grade(eid:int, data:Grade, user=Depends(registrar),db:Session=Depends(get_db
     row = db.get(CreditEntry,data.id) if data.id else CreditEntry(enrolment_id=eid)
     if not row or row.enrolment_id!=eid or row.transferred:
         raise HTTPException(409,"This entry cannot be changed.")
+    if review_required(db,e.course_id):
+        from app.routers.results import evaluate
+        if data.id and (row.code != data.code.strip().upper() or row.semester != data.semester):
+            raise HTTPException(409,"Keep the same semester and subject code for a correction.")
+        values = [e.institution_student_id,e.submitted_name,data.code.strip(),data.title.strip(),
+                  str(data.credits),str(data.marks),str(data.max_marks),str(data.points),""]
+        if data.marks is None or data.max_marks is None:
+            raise HTTPException(422,"Enter marks and maximum marks for the review draft.")
+        preview = evaluate(db,user,e.course_id,data.semester,[(2,values)])["data"]
+        if preview["errors"] or not preview["count"]:
+            raise HTTPException(422,preview["errors"][0] if preview["errors"] else "Grade already recorded.")
+        return evaluate(db,user,e.course_id,data.semester,[(2,values)],preview["token"])
+    if "marks" in data.model_fields_set or "max_marks" in data.model_fields_set:
+        if (data.marks is None) != (data.max_marks is None) or (data.marks or 0) > (data.max_marks or 0):
+            raise HTTPException(422, "Enter marks and maximum marks together, within range.")
+        row.marks, row.max_marks = data.marks, data.max_marks
     row.code=data.code.strip().upper()
     row.title=data.title.strip()
     row.semester,row.credits,row.points=data.semester,data.credits,data.points
@@ -57,7 +76,7 @@ def grade(eid:int, data:Grade, user=Depends(registrar),db:Session=Depends(get_db
     except IntegrityError:
         db.rollback()
         raise HTTPException(409,"Subject code already recorded. Edit the existing result.") from None
-    audit(db,user,"ENROLMENT",eid,"CREDIT_UPDATED" if data.id else "CREDIT_ADDED",{"entry":row.id})
+    audit(db,user,"ENROLMENT",eid,"CREDIT_UPDATED" if data.id else "CREDIT_ADDED",{"entry":row.id,"semester":row.semester,"subject":row.code})
     notify(db,"STUDENT_UPDATE","Your academic credit record was updated.",student=e.student_identity_id)
     db.commit()
     return ok_response(True)
@@ -69,8 +88,10 @@ def remove_grade(eid:int,entry:int,user=Depends(registrar),db:Session=Depends(ge
     row=db.get(CreditEntry,entry)
     if not row or row.enrolment_id!=eid or row.transferred:
         raise HTTPException(404,"Editable grade not found.")
+    if review_required(db,e.course_id):
+        raise HTTPException(409,"Submit a corrected result for approval instead of withdrawing published grades.")
     db.delete(row)
-    audit(db,user,"ENROLMENT",eid,"CREDIT_REMOVED",{"entry":entry})
+    audit(db,user,"ENROLMENT",eid,"CREDIT_REMOVED",{"entry":entry,"semester":row.semester,"subject":row.code})
     notify(db,"STUDENT_UPDATE","A credit entry was withdrawn.",student=e.student_identity_id)
     db.commit()
     return ok_response(True)
@@ -136,7 +157,7 @@ def check_source(e):
 
 
 def announce(db,t,e,c,user):
-    audit(db,user,"ENROLMENT",e.id,"TRANSFER_"+t.state,{"transfer":t.id,"destination":c.id})
+    audit(db,user,"ENROLMENT",e.id,"TRANSFER_"+t.state,{"transfer":t.id,"destination":c.id,"current_semester":e.current_semester})
     message=f"Transfer #{t.id} · {t.state.lower().replace('_',' ')}"
     notify(db,"TRANSFER",message,student=e.student_identity_id)
     notify(db,"TRANSFER",message,institution=e.institution_id)
@@ -264,5 +285,5 @@ def receive(db,e,c,t,user,roll):
     t.admitted=new.id
     for row in db.scalars(select(CreditEntry).where(CreditEntry.enrolment_id==e.id)):
         db.add(CreditEntry(enrolment_id=new.id,semester=row.semester,title=row.title,
-              code=row.code,credits=row.credits,points=row.points,transferred=True))
-    audit(db,user,"ENROLMENT",new.id,"TRANSFER_IN",{"transfer":t.id})
+              code=row.code,credits=row.credits,points=row.points,marks=row.marks,max_marks=row.max_marks,transferred=True))
+    audit(db,user,"ENROLMENT",new.id,"TRANSFER_IN",{"transfer":t.id,"current_semester":new.current_semester})

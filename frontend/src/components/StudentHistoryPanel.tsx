@@ -1,12 +1,12 @@
 import { IssueCode, Records } from './Workflows';
 import { Timeline } from './Timeline';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { BookOpen, Files, Fingerprint, KeyRound, X, History } from 'lucide-react';
 import { apiRequest } from '../api/client';
 import type { AuditEventItem, EnrolmentRecord } from '../types/api';
 import { StatusBadge } from './StatusBadge';
 
-import {Toaster} from './Toaster';
+import {ToastHost} from './toastStore';
 import {StudentPortrait} from './StudentPortrait';
 import './studentHistory.css';
 
@@ -21,6 +21,7 @@ export function StudentHistoryPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const toastHost = useContext(ToastHost);
   const dialog=useRef<HTMLDialogElement>(null);
   const body=useRef<HTMLDivElement>(null);
   const [page,setPage]=useState('Academic');
@@ -64,9 +65,9 @@ export function StudentHistoryPanel({
   return <dialog className="student-history" ref={dialog} aria-label={'Student history for '+student.full_name}
     onCancel={e=>{if(e.target===e.currentTarget)onClose()}} onClick={e=>{if(e.target===e.currentTarget)onClose()}}>
     <div className="history-sheet">
-      <Toaster/>
+      <div ref={toastHost}/>
       <header className="history-cover">
-        <div className="history-portrait"><StudentPortrait index={student.student_identity_id}/></div>
+        <div className="history-portrait"><StudentPortrait index={student.student_identity_id} gender={student.gender??null}/></div>
         <div className="history-name">
           <span>Student history</span>
           <h2>{student.full_name}</h2>

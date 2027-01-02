@@ -1,7 +1,9 @@
+import {createPortal} from 'react-dom';
+import {ToastHost, toast} from './components/toastStore';
 import { Toaster } from './components/Toaster';
 import {Recovery} from './components/Workflows';
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { apiRequest, getStoredToken, setStoredToken } from './api/client';
+import { apiRequest, getStoredToken, revokeSession, setStoredToken } from './api/client';
 import { LoginView } from './components/LoginView';
 import type { UserProfile } from './types/api';
 
@@ -27,18 +29,24 @@ function RouteLoader() {
 }
 
 export function App() {
+  const [user, setUser] = useState<UserProfile | null>(null);
   const [recovery,setRecovery]=useState('');
   useEffect(()=>{
     function issued(event:Event){
-      handleLogout();
+      setStoredToken(null);
+      setUser(null);
       setRecovery((event as CustomEvent<string>).detail);
     }
     window.addEventListener('recovery-issued',issued);
     return ()=>window.removeEventListener('recovery-issued',issued);
   },[]);
-  const [user, setUser] = useState<UserProfile | null>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   useEffect(() => {
+    function expired() {
+      setUser(null);
+      toast.info('Your session ended. Please sign in again.');
+    }
+    window.addEventListener('session-expired', expired);
     async function restoreSession() {
       const token = getStoredToken();
       if (!token) {
@@ -47,23 +55,29 @@ export function App() {
       }
       try {
         const res = await apiRequest<UserProfile>('/auth/me');
-        setUser(res.data);
+        if (getStoredToken() === token) setUser(res.data);
       } catch {
-        setStoredToken(null);
+        if (getStoredToken() === token) setStoredToken(null);
       } finally {
         setCheckingSession(false);
       }
     }
     void restoreSession();
+    return () => window.removeEventListener('session-expired', expired);
   }, []);
 
   function handleLogout() {
+    const token = getStoredToken();
+    if (token) void revokeSession(token).catch(() =>
+      toast.warning('Signed out locally. The server could not confirm sign-out.')
+    );
     setStoredToken(null);
     setUser(null);
   }
 
   const page = renderPage();
-  return <>{page}<Toaster /></>;
+  const [host, setHost] = useState<HTMLDivElement | null>(null);
+  return <ToastHost.Provider value={setHost}>{page}{host ? createPortal(<Toaster />,host) : <Toaster />}</ToastHost.Provider>;
 
   function renderPage() {
   if (checkingSession) {

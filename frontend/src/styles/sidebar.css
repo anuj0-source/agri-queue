@@ -1,0 +1,92 @@
+/* The menu gets first use of the available height. Illustration fills unused space. */
+.workspace .rail{
+  background:linear-gradient(165deg,#174f45 0%,#0f3c36 42%,#0b332f 100%);
+  padding-inline:12px;
+}
+.rail-top{position:relative}
+.rail-top:before{
+  content:'';position:absolute;inset:0 -12px;pointer-events:none;
+  background:radial-gradient(#d0ffe826 1px,transparent 1px) 0 0/12px 12px;
+  mask-image:linear-gradient(to right,transparent 20%,black);
+}
+.rail .wordmark svg{transform:rotate(-5deg)}
+.workspace .rail nav{
+  flex:0 1 auto;padding:5px 0;overscroll-behavior:contain;
+}
+.workspace .rail .rail-section{
+  color:#a7cfc0;letter-spacing:.14em;line-height:14px;
+  padding:clamp(6px,calc(4svh - 22px),17px) 10px 5px;
+}
+.workspace .rail nav button{
+  color:#e1eee8;font-size:13.5px;line-height:1.25;
+  gap:10px;padding:0 10px;height:clamp(34px,4.72svh,45px);
+  margin:0 0 2px;border-radius:12px;
+}
+.rail nav .rail-symbol{width:23px;height:23px;stroke-width:1.85;filter:drop-shadow(0 2px 1px #051d1933)}
+.workspace .rail nav button:hover{background:#ffffff10;color:#fff}
+.workspace .rail nav button[aria-current]{
+  background:linear-gradient(105deg,#fff7de,#ffedc2);
+  color:#113d35;font-weight:700;box-shadow:inset 0 -3px #edc783;
+}
+.workspace .rail nav button[aria-current]::after{
+  content:'';margin-left:auto;width:7px;height:7px;transform:rotate(45deg);border-radius:2px;background:#bc702c;
+}
+.workspace .rail nav button[aria-current]:has(b)::after{display:none}
+.workspace .rail nav button b{
+  color:#593310;background:#ffce7e;min-width:21px;line-height:17px;
+  padding:2px 5px;font-variant-numeric:tabular-nums
+}
+.rail button:focus-visible{outline:2px solid #ffda88;outline-offset:-2px}
+.rail-scene{flex:1 0 0;container-type:size;position:relative;pointer-events:none}
+.rail-scene svg{position:absolute;width:100%;height:min(100%,104px);bottom:0}
+@container (max-height:52px){.rail-scene svg{display:none}}
+.workspace .rail-collapse{flex:none;padding:7px 12px;margin-bottom:6px;color:#b2d0c5}
+.workspace .rail .account{
+  flex:none;gap:9px;padding:9px 7px 9px 10px;
+  background:#ffffff0b;border:1px solid #b2f6da29;border-radius:15px;margin-bottom:12px
+}
+.workspace .rail .account b{border-radius:50%;width:36px;height:36px;background:#ffdb9e;box-shadow:0 0 0 2px #fdfaeab5}
+.rail .account .student-portrait{border-radius:50%;width:100%;height:100%}
+.rail .account span{font-size:11.5px;color:#b4cec4}
+.rail .account button{padding:6px}
+.rail .account button:hover{background:#ffcd9b29;color:#ffdeaf}
+@media(min-width:1001px){
+  .workspace.compact .rail{padding-inline:10px}
+  .compact .rail .rail-scene svg{display:none}
+  .workspace.compact .rail nav button b{
+    display:block;position:absolute;top:0;right:0;padding:0 4px;min-width:16px;font-size:10px;line-height:16px
+  }
+  .workspace.compact .rail nav button[aria-current]::after{display:none}
+  .workspace.compact .rail .rail-section{line-height:0;padding:5px 0;margin:0 12px}
+  .workspace.compact .rail .account{padding:8px 4px;background:transparent;border-color:transparent}
+}
+@media(max-width:1000px){
+  body:has(.mobile-open .rail){overflow:hidden}
+  .workspace .rail nav button{font-size:14px}
+  .mobile-open .rail{box-shadow:12px 0 60px #06272045}
+}
+@media(max-height:720px){
+  .workspace .rail .rail-section{padding-block:4px 3px}
+  .workspace .rail .account{padding-block:6px;margin-bottom:7px}
+  .workspace .rail-collapse{padding-block:4px;margin-bottom:4px}
+}
+@media(max-height:670px){
+  .workspace .rail .rail-section{display:none}
+  .workspace .rail nav button{height:clamp(29px,6svh,37px)}
+  .rail nav .rail-symbol{width:21px;height:21px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .rail nav button:hover .rail-symbol,.rail nav button:focus-visible .rail-symbol{animation:rail-tip .43s ease-out}
+  .rail nav button[aria-current]{animation:rail-select .24s ease-out}
+  .rail .rail-eyes{transform-box:fill-box;transform-origin:center;animation:rail-blink 5s infinite}
+  .rail-owl{transform-origin:148px 65px;animation:rail-read 6s ease-in-out infinite alternate}
+  .rail-plane{animation:rail-glide 5s ease-in-out infinite alternate}
+  .rail .wordmark:hover svg{animation:rail-tip .5s}
+  @media(max-width:1000px){.mobile-open .rail{animation:rail-slide .24s ease-out}}
+}
+@keyframes rail-slide{from{transform:translateX(-100%)}}
+@keyframes rail-tip{35%{transform:translateY(-2px) rotate(-9deg)}72%{transform:rotate(5deg)}}
+@keyframes rail-select{from{transform:translateX(-5px);opacity:.75}}
+@keyframes rail-read{0%,20%{transform:rotate(-5deg)}75%,100%{transform:rotate(4deg)}}
+@keyframes rail-glide{to{transform:translate(8px,-5px)}}
+@keyframes rail-blink{0%,48%,54%,100%{transform:scaleY(1)}51%{transform:scaleY(.06)}}

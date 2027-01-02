@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 from calendar import monthrange
 from app.services.progression import promotion_block
+from app.services.grading import managed
 from sqlalchemy import select, text
 from app.core.database import SessionLocal
 from app.models.student import Enrolment
@@ -22,17 +23,20 @@ def advance(db, course_id=None, today=None):
         if today.day < min(plan.first.day, monthrange(today.year,today.month)[1]):
             elapsed -= 1
         target = 2 + elapsed // plan.months
-        if target <= plan.applied:
+        use_results = managed(db, plan.course_id)
+        if target <= plan.applied and not use_results:
             continue
-        plan.applied = target
+        plan.applied = max(plan.applied, target)
         rows = db.scalars(select(Enrolment).where(Enrolment.course_id == plan.course_id,
                           Enrolment.enrolment_status == "ACTIVE", Enrolment.admission_date <= today,
                           Enrolment.current_semester < min(target,plan.maximum)).with_for_update()).all()
         advanced = 0
         for e in rows:
-            if promotion_block(e,plan,today):
+            if promotion_block(db,e,plan,today):
                 continue
             semester = min(plan.maximum, target - (e.progress.delay if e.progress else 0))
+            if use_results:
+                semester = min(semester, e.current_semester + 1)
             if semester <= e.current_semester:
                 continue
             advanced += 1

@@ -6,6 +6,8 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class InstitutionCreate(BaseModel):
+    model_config = {"extra": "forbid"}
+    admin_name: str | None = Field(default=None, max_length=200)
     aicte_code: str = Field(min_length=3, max_length=64)
     aicte_approval_ref: str = Field(min_length=3, max_length=128)
     name: str = Field(min_length=3, max_length=255)
@@ -13,12 +15,9 @@ class InstitutionCreate(BaseModel):
     state: str = Field(min_length=2, max_length=100)
     district: str = Field(min_length=2, max_length=100)
     address: str = Field(min_length=5, max_length=500)
-    contact_email: EmailStr
+    contact_email: EmailStr = Field(max_length=255)
     contact_phone: str = Field(min_length=7, max_length=32)
     approval_status: Literal["PENDING", "APPROVED", "SUSPENDED"] = "APPROVED"
-    admin_email: EmailStr | None = None
-    admin_name: str | None = None
-    admin_password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class InstitutionUpdate(BaseModel):

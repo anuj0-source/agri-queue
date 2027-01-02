@@ -16,3 +16,8 @@ cryptography>=44
 pyotp>=2.9
 
 reportlab>=4.2,<5
+
+pypdfium2>=5.0,<6
+tesserocr>=2.9,<3
+pillow>=11
+xlrd>=2.0.2

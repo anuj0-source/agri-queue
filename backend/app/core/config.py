@@ -1,5 +1,7 @@
 """Application configuration for VIDYA-SETU."""
 
+from typing import Literal
+from pydantic import Field
 from functools import lru_cache
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,8 +23,9 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./vidya_setu.db"
     SECRET_KEY: str = "dev-only-vidya-setu-secret-key-replace-in-prod"
     DATA_KEY: str = ""
-    JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
+    JWT_ALGORITHM: Literal["HS256"] = "HS256"
+    JWT_SIGNING_KEY: str = ""
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=480, ge=1, le=1440)
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USERNAME: str = ""
@@ -30,8 +33,13 @@ class Settings(BaseSettings):
     SMTP_FROM: str = ""
     SMTP_SSL: bool = False  # False uses mandatory STARTTLS
     PORTAL_URL: str = ""
+    RESULT_MODEL: str = "qwen2.5:3b"
+    OCR_DATA: str = ""
 
     def validate_deployment(self):
+        if self.JWT_SIGNING_KEY and (len(self.JWT_SIGNING_KEY.encode()) < 32 or
+                                     self.JWT_SIGNING_KEY in (self.DATA_KEY,self.SECRET_KEY)):
+            raise RuntimeError("Use a distinct JWT signing key with at least 32 bytes.")
         if self.ENVIRONMENT in ("development","test"):
             return
         from urllib.parse import urlsplit

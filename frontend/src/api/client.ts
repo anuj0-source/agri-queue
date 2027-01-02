@@ -14,6 +14,25 @@ export function setStoredToken(token: string | null): void {
   }
 }
 
+export function expireSession(token: string | null) {
+  if (!token || token !== getStoredToken()) return;
+  setStoredToken(null);
+  window.dispatchEvent(new Event('session-expired'));
+}
+
+function checkSession(response: Response, token: string | null) {
+  if (response.status === 401 && response.headers.get('WWW-Authenticate')?.startsWith('Bearer')) {
+    expireSession(token);
+  }
+}
+
+export async function revokeSession(token: string) {
+  const response = await fetch('/api/v1/auth/logout', {
+    method: 'POST', keepalive: true, headers: { Authorization: 'Bearer ' + token },
+  });
+  if (!response.ok && response.status !== 401) throw new Error('Logout failed');
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
@@ -32,6 +51,7 @@ export async function apiRequest<T>(
     headers,
   });
 
+  checkSession(response, token);
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
     if (!response.ok) {
@@ -53,8 +73,10 @@ export async function downloadFile(path: string, filename: string): Promise<void
   const response = await fetch(`/api/v1${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
+  checkSession(response, token);
   if (!response.ok) {
-    throw new Error(`Download failed (${response.status})`);
+    const error = await response.json().catch(() => null);
+    throw new Error(error?.error?.message || `Download failed (${response.status})`);
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

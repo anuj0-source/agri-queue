@@ -238,6 +238,10 @@ def update_enrolment(
     if payload.enrolment_status is not None:
         enrolment.enrolment_status = payload.enrolment_status
     if payload.current_semester is not None:
+        from app.services.grading import managed, result_block
+        if payload.current_semester != enrolment.current_semester and (managed(db,enrolment.course_id) or
+                result_block(db,enrolment,enrolment.current_semester)):
+            raise HTTPException(409,"Use semester promotion or the repeat workflow for graded students.")
         enrolment.current_semester = payload.current_semester
     if payload.full_name is not None:
         enrolment.submitted_name = payload.full_name.strip()

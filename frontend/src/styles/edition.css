@@ -26,7 +26,10 @@
   color:#596d60;font-size:12px;font-weight:580;letter-spacing:.025em
 }
 .page-heading time::before {content:"";height:2px;width:26px;background:#bd7938}
-.workspace .vs-card {border-radius:12px;box-shadow:0 2px 4px #27392304;border-color:var(--hair)}
+.workspace .vs-card {border-radius:16px;border-color:var(--hair);box-shadow:0 3px 0 #25493609,0 6px 16px #18382805}
+.workspace .vs-card .vs-card {border-radius:10px;box-shadow:none}
+.workspace .content .vs-card:has(>table) th {background:#edf4ef}
+.workspace .content .vs-card:has(>table) tbody tr:hover {background:#f7faf7}
 .content .vs-card h2,.content .vs-card h3,.content .panel-title h2,
 .content [role=dialog] h3,.content .notice-panel h2 {
   font:550 21px/1.25 var(--font-serif);letter-spacing:-.034em;color:var(--ink)
@@ -126,11 +129,6 @@
 .content .academic-timeline>div {position:relative;border-color:#bad1c1;padding-left:20px}
 .academic-timeline>div::before {content:"";position:absolute;top:4px;left:-6px;width:10px;height:10px;border-radius:50%;background:var(--pine);box-shadow:0 0 0 4px white}
 .academic-timeline summary {color:#25614e}
-@media(min-width:1201px) {
- .overview .kpis {gap:0;background:white;border:1px solid var(--hair);border-radius:12px;padding-block:18px}
- .overview .kpis .kpi {padding-block:0;border:0;border-radius:0;box-shadow:none;background:transparent}
- .overview .kpis .kpi+.kpi {border-left:1px solid var(--hair)}
-}
 @media(max-width:1150px) {
  .content .record {padding-inline:14px}
  .student-name>span {display:none}

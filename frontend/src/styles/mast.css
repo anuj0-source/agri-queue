@@ -1,0 +1,42 @@
+.workspace header.mast{
+  background:linear-gradient(105deg,#fff9e9,#fffefa 45%,#e4f5ed);
+  border-color:#d8e6db;
+}
+.mast::before{
+  content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;
+  background:radial-gradient(#2b78671a 1px,transparent 1.3px) 0 0/13px 13px;
+  mask-image:linear-gradient(90deg,transparent 48%,black);
+}
+.mast-identity{display:flex;align-items:center;gap:12px;min-width:0;margin-right:auto;color:#153f37}
+.mast-identity .metric-art{--tint:#d6eee4;width:51px;flex:none}
+.mast-identity>div{min-width:0}
+.mast-identity strong,.mast-identity small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.mast-identity strong{font-size:15px;line-height:1.4;letter-spacing:-.018em;font-weight:680}
+.mast-identity small{color:#526e64;font-size:11.5px;font-weight:500;margin-top:2px}
+.mast-identity i{display:inline-block;width:5px;height:5px;margin:0 6px 2px;border-radius:1px;background:#cf8741;transform:rotate(45deg)}
+.mail-bird{width:clamp(138px,14vw,200px);flex:none;pointer-events:none}
+.mast .notice-trigger{width:41px;height:41px;border-radius:14px;border:1px solid #b4d7c7;box-shadow:0 3px #c5e0d3;background:#fffef9}
+.mast .notice-trigger:is(:hover,[aria-expanded=true]){background:#fff2cf;border-color:#e3bd76;box-shadow:0 3px #f3d9a0}
+.mast .notice-trigger span{background:#be4231;right:-6px;top:-6px}
+.golden-bell{width:26px;height:26px;transform-origin:50% 15%}
+.mast .mobile-toggle{flex:none;background:#ffffffba;border:1px solid #d6e3dc;border-radius:11px;padding:8px;color:#154a40}
+@media(max-width:820px){
+  .mail-bird{display:none}
+  .mast-identity strong{font-size:14px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.22;overflow-wrap:anywhere}
+  .mast-identity small{font-size:11px}
+}
+@media(max-width:600px){
+  .mast-identity .metric-art{display:none}
+  .mast-identity strong{font-size:13px}
+  .mast .notice-trigger{width:38px;height:38px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .mail-flight{animation:mail-glide 5s ease-in-out infinite alternate}
+  .mail-wing{transform-origin:147px 29px;animation:mail-flap 1.8s ease-in-out infinite alternate}
+  .notice-trigger:is(:hover,:focus-visible,[aria-expanded=true]) .golden-bell{animation:mast-ring .65s ease-in-out}
+  .mast-identity:hover .metric-art{animation:mast-hop .5s}
+}
+@keyframes mail-glide{to{transform:translate(5px,-4px)}}
+@keyframes mail-flap{to{transform:rotate(20deg)}}
+@keyframes mast-ring{25%,65%{transform:rotate(15deg)}45%,85%{transform:rotate(-13deg)}}
+@keyframes mast-hop{40%{transform:translateY(-3px) rotate(-6deg)}}

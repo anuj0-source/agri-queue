@@ -1,46 +1,48 @@
 """FastAPI authentication and role-based access control dependencies."""
 
-from fastapi import Depends, HTTPException, status
+import time
+from fastapi import Request, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import decode_access_token
-from app.models.user import User
+from app.models.user import User, LoginSession
+from app.models.workflows import Access
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+def session_user(db: Session, claims: dict) -> User | None:
+    session = db.get(LoginSession, claims["jti"])
+    if (not session or session.expires <= time.time() or session.expires != claims["exp"]
+            or str(session.user_id) != claims["sub"]):
+        return None
+    user = db.get(User, session.user_id)
+    if (not user or not user.is_active or user.role != claims["role"]
+            or user.institution_id != claims["institution_id"]):
+        return None
+    access = db.get(Access, user.id)
+    return user if access and access.version == claims["version"] else None
+
+
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db),
 ) -> User:
-    """Authenticate the current user from a Bearer JWT token."""
-    if not credentials or not credentials.credentials:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication credentials were not provided.",
-        )
+    challenge = {"WWW-Authenticate":"Bearer"}
+    if not credentials:
+        raise HTTPException(401,"Authentication credentials were not provided.",headers=challenge)
     try:
-        payload = decode_access_token(credentials.credentials)
-        user_id = int(payload.get("sub", ""))
-    except (jwt.PyJWTError, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired authentication token.",
-        ) from exc
-
-    user = db.get(User, user_id)
-    if not user or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account is inactive or does not exist.",
-        )
-    from app.models.workflows import Access
-    access = db.get(Access, user.id)
-    if payload.get("version", 0) != (access.version if access else 0):
-        raise HTTPException(401, "Please sign in again.")
+        claims = decode_access_token(credentials.credentials)
+    except (jwt.PyJWTError, TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(401,"Invalid or expired authentication token.",headers=challenge) from exc
+    user = session_user(db, claims)
+    if not user:
+        raise HTTPException(401,"Please sign in again.",headers=challenge)
     ensure_access(user)
+    request.state.jwt_claims = claims
     return user
 
 

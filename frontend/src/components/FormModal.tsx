@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, type FormEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom';
 import { RotateCcw, Sparkles, X } from 'lucide-react';
 import { ActionButton } from './ActionButton';
+import { FormIllustration, type FormScene } from './FormIllustration';
 import './form-modal.css';
 
 interface FormModalProps {
+  scene: FormScene;
   open: boolean;
   onClose: () => void;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
@@ -25,6 +27,7 @@ const FOCUSABLE_SELECTOR =
   'input:not([disabled]):not([type="hidden"]), .choice-trigger:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function FormModal({
+  scene,
   open,
   onClose,
   onSubmit,
@@ -103,6 +106,7 @@ export function FormModal({
     >
       <div
         ref={panelRef}
+        data-scene={scene}
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${id}-title`}
@@ -118,7 +122,7 @@ export function FormModal({
                 <div className="vs-modal-eyebrow">
                   <span>{eyebrow}</span>
                   {isDirty && (
-                    <em className="vs-draft-pill" title="Your filled details stay saved even if you refresh the page">
+                    <em className="vs-draft-pill" title="Draft saved in this browser until you submit or close the form">
                       <Sparkles size={11} /> Draft saved
                     </em>
                   )}
@@ -127,7 +131,7 @@ export function FormModal({
               <div className="vs-modal-title-row">
                 <h2 id={`${id}-title`}>{title}</h2>
                 {!eyebrow && isDirty && (
-                  <em className="vs-draft-pill" title="Your filled details stay saved even if you refresh the page">
+                  <em className="vs-draft-pill" title="Draft saved in this browser until you submit or close the form">
                     <Sparkles size={11} /> Draft saved
                   </em>
                 )}
@@ -135,6 +139,7 @@ export function FormModal({
               {subtitle && <p id={`${id}-subtitle`}>{subtitle}</p>}
             </div>
           </div>
+          <FormIllustration scene={scene}/>
           <button
             type="button"
             className="vs-modal-close"
@@ -160,7 +165,7 @@ export function FormModal({
                 <span>Clear draft</span>
               </button>
             ) : (
-              <span className="vs-modal-hint">Auto-saved locally until submitted</span>
+              <span className="vs-modal-hint">Draft clears when you close this form</span>
             )}
             <div className="vs-modal-actions">
               <ActionButton variant="outline" size="md" onClick={onClose}>

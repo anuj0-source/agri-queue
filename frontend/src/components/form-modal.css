@@ -22,7 +22,7 @@ body:has(.vs-modal-backdrop) {
   max-height: min(95dvh, 1000px);
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
+  border-radius: 23px;
   background: #ffffff;
   color: var(--ink);
   border: 1px solid rgba(23, 47, 41, 0.12);
@@ -41,11 +41,12 @@ body:has(.vs-modal-backdrop) {
 /* ---------- Header ---------- */
 .vs-modal-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 20px 30px 16px;
-  background: linear-gradient(180deg, #faf8f1 0%, #ffffff 100%);
+  padding: 16px 60px 16px 28px;
+  background: radial-gradient(#25574c10 1px,transparent 1.3px) 0 0/14px 14px,
+    linear-gradient(112deg,#fffaf0 5%,var(--scene-sky));
   border-bottom: 1px solid var(--hair);
   flex-shrink: 0;
 }
@@ -389,7 +390,7 @@ body:has(.vs-modal-backdrop) {
     max-height: 92dvh;
     border-radius: 18px 18px 14px 14px;
   }
-  .vs-modal-header { padding: 18px 18px 15px; }
+  .vs-modal-header { padding: 16px 40px 14px 16px; }
   .vs-modal-body { padding: 18px; gap: 20px; }
   .vs-modal-footer { padding: 14px 18px; }
   .vs-form-cols-2,
@@ -398,3 +399,87 @@ body:has(.vs-modal-backdrop) {
   .vs-modal-hint { display: none; }
   .vs-modal-actions { width: 100%; justify-content: flex-end; }
 }
+
+/* Each workflow has its own palette and animated illustration. */
+.vs-modal[data-scene=enrol] {--scene-sky:#d9f4e8;--art-disc:#b7e6d3;--scene-ink:#116652}
+.vs-modal[data-scene=edit] {--scene-sky:#ffead6;--art-disc:#ffd69b;--scene-ink:#904823}
+.vs-modal[data-scene=course] {--scene-sky:#e7e4fc;--art-disc:#ccc7f3;--scene-ink:#554b91}
+.vs-modal[data-scene=intake] {--scene-sky:#ffefc5;--art-disc:#ffda89;--scene-ink:#835018}
+.vs-modal[data-scene=campus] {--scene-sky:#dceefc;--art-disc:#b7dcf5;--scene-ink:#245b7e}
+.vs-modal[data-scene=contact] {--scene-sky:#fbe1e4;--art-disc:#ffccd4;--scene-ink:#92415b}
+.vs-modal[data-scene=correction] {--scene-sky:#d7f1f3;--art-disc:#afe4e5;--scene-ink:#136370}
+.form-art{width:clamp(130px,20vw,186px);flex:none;overflow:visible}
+.vs-modal-md .form-art{width:150px}
+.vs-modal-sm .form-art{width:112px}
+.vs-modal-close{position:absolute;top:13px;right:13px;border-radius:50%;border-color:#21494126;background:#ffffffd9;color:#33554a}
+.vs-modal-icon{border-radius:13px;background:#ffffffbd;border-color:white;box-shadow:0 3px 0 var(--art-disc);color:var(--scene-ink)}
+.vs-modal-eyebrow>span{color:var(--scene-ink)}
+.vs-modal-eyebrow>span:before{background:var(--scene-ink)}
+.vs-modal-titles{overflow-wrap:anywhere}
+.vs-modal-body{counter-reset:section}
+.vs-form-section{flex:none;counter-increment:section}
+.vs-form-section-head{position:relative;padding-left:44px;min-height:32px;display:grid;align-content:center}
+.vs-form-section-head:before{
+ content:counter(section,decimal-leading-zero);position:absolute;top:1px;left:0;
+ display:grid;place-items:center;width:33px;height:30px;font-weight:650;font-size:12px;
+ border-radius:9px;box-shadow:0 2px var(--art-disc);background:var(--scene-sky);color:var(--scene-ink)
+}
+.vs-form-section+.vs-form-section{border-top-style:dashed}
+.vs-modal-body button.choice-trigger{display:flex;justify-content:space-between;align-items:center;min-width:0}
+.vs-modal-body .choice-trigger span{min-width:0;flex:1}
+.vs-modal-body .vs-form-grid>*{min-width:0}
+.vs-modal-footer{background:#fcfcf9}
+.vs-modal-actions .action{border-radius:11px;white-space:normal;padding-block:9px}
+.vs-modal-actions .action-solid{background:var(--scene-ink);box-shadow:0 3px var(--art-disc)}
+.vs-modal-actions .action-solid:hover{filter:brightness(.92)}
+.vs-modal-actions .action-solid:active{transform:translateY(2px);box-shadow:none}
+.vs-modal[data-scene=intake] .vs-modal-callout{background:#fff8e7;border:1px dashed #d9b479;color:#79501c}
+.vs-modal[data-scene=intake] .vs-modal-callout strong{color:inherit}
+@media(min-width:650px){
+ .vs-modal[data-scene=course] .vs-modal-header,.vs-modal[data-scene=contact] .vs-modal-header{justify-content:flex-start;gap:24px}
+ .vs-modal:is([data-scene=course],[data-scene=contact]) .form-art{order:-1}
+ .vs-modal:is([data-scene=course],[data-scene=contact],.vs-modal-sm) .vs-modal-icon{display:none}
+}
+@media(max-width:649px){
+ .vs-modal-icon{display:none}
+ .vs-modal .form-art{width:clamp(84px,24vw,125px)}
+ .vs-modal-header{gap:8px}
+ .vs-modal-titles h2{font-size:20px}
+ .vs-modal-titles p{font-size:12px}
+ .vs-modal-close{top:9px;right:8px;width:29px;height:29px}
+ .vs-modal-eyebrow>span{font-size:10px}
+ .vs-modal-eyebrow>span:before{display:none}
+ .vs-modal-actions .action{padding-inline:12px}
+}
+@media(max-width:480px){
+ .vs-modal-heading,.vs-modal-titles{display:contents}
+ .vs-modal-header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+ .vs-modal-eyebrow,.vs-modal-title-row{grid-column:1;margin:0}
+ .vs-modal-titles p{grid-column:1/-1;margin:2px -18px 0 0}
+ .form-art{grid-column:2;grid-row:1/3}
+ .vs-modal-footer{gap:6px}
+}
+@media(max-height:550px){
+ .vs-modal-header{padding-block:9px}
+ .vs-modal .form-art{width:86px}
+ .vs-modal-titles p,.vs-modal-icon,.vs-modal-eyebrow{display:none}
+ .vs-modal-footer{padding-block:8px}
+ .vs-modal{overflow-y:auto}
+ .vs-modal-form{min-height:auto;flex:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ .badge-swing{transform-origin:127px 23px;animation:badge-swing 4s ease-in-out infinite alternate}
+ .writing{animation:pencil-write 2.7s ease-in-out infinite}
+ .rocket-lift{animation:rocket-lift 2.8s ease-in-out infinite alternate}
+ .seat-rise{animation:seat-rise .58s cubic-bezier(.2,.9,.3,1.4) backwards}
+ .campus-flag{transform-origin:105px 6px;animation:flag-wave 2s ease-in-out infinite alternate}
+ .letter-float{animation:letter-float 3.6s ease-in-out infinite alternate}
+ .lens-scan{animation:lens-scan 4s ease-in-out infinite alternate}
+}
+@keyframes badge-swing{from{transform:rotate(5deg)}to{transform:rotate(-4deg)}}
+@keyframes pencil-write{20%,60%{transform:translate(5px,-4px)}40%{transform:translate(3px,1px)}80%{transform:translate(9px,-2px)}}
+@keyframes rocket-lift{to{transform:translateY(-8px)}}
+@keyframes seat-rise{from{transform:translateY(9px);opacity:0}}
+@keyframes flag-wave{to{transform:skewY(9deg) scaleX(.88)}}
+@keyframes letter-float{to{transform:translateY(-7px) rotate(-4deg)}}
+@keyframes lens-scan{to{transform:translate(-23px,6px)}}

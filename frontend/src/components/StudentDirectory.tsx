@@ -87,7 +87,7 @@ export function StudentDirectory({ revision, courseId, institutionId, history, a
           style={{animationDelay:Math.min(index,6)*42+'ms'}}>
           <div className="pass-main">
             <div className="pass-person">
-              <span className="pass-picture"><StudentPortrait index={s.student_identity_id}/></span>
+              <span className="pass-picture"><StudentPortrait index={s.student_identity_id} gender={s.gender??null}/></span>
               <div>
                 <strong>{s.full_name}</strong>
                 <small>{s.institution_student_id}</small>

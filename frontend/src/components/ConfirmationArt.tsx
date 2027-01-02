@@ -20,7 +20,7 @@ function Emblem({tone}:{tone:Tone}) {
 }
 
 export function ConfirmationArt({tone}:{tone:Tone}) {
-  return <svg viewBox="0 0 400 134" fill="none" aria-hidden="true" className="confirm-art"
+  return <svg viewBox="0 0 400 158" fill="none" aria-hidden="true" className="confirm-art"
     stroke="#18463e" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round">
     <circle cx="200" cy="90" r="75" fill="var(--halo)" stroke="none"/>
     <path stroke="var(--trail)" strokeWidth="1.6" strokeDasharray="4 6"
@@ -30,8 +30,8 @@ export function ConfirmationArt({tone}:{tone:Tone}) {
       <path d="M280 36Q280 46 290 46Q280 46 280 56Q280 46 270 46Q280 46 280 36Z"/>
       <circle cx="102" cy="62" r="3"/><circle cx="295" cy="82" r="3"/>
     </g>
-    <path d="M146 140Q146 76 200 76T254 140" fill="#348673"/>
-    <path d="M162 140Q162 85 200 84T238 140" fill="#fff0c9"/>
+    <path d="M146 163Q146 76 200 76T254 163" fill="#348673"/>
+    <path d="M162 163Q162 85 200 84T238 163" fill="#fff0c9"/>
     <g className="confirm-owl">
       <path d="M155 63L153 35L171 44Q200 32 229 44L247 35L245 63C264 130 136 130 155 63Z" fill="#62b69c"/>
       <path d="M200 59C187 42 157 50 158 74C160 113 240 113 242 74C243 50 213 42 200 59Z" fill="#fff1ce" stroke="none"/>

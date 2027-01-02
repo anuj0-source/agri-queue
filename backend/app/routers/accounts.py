@@ -149,6 +149,9 @@ def redeem(data: Redeem, db: Session = Depends(get_db)):
         raise invalid
     user = db.get(User, access.user_id)
     activation = user.password_hash == "!pending"
+    if activation and user.role == "INSTITUTION_ADMIN":
+        if user.email != email or not user.institution or user.institution.approval_status != "APPROVED":
+            raise invalid
     if activation and not user.email.endswith("@activation.invalid") and user.email != email:
         raise invalid
     if not activation and (not user.is_active or user.email != email):
@@ -277,8 +280,122 @@ def invitations(search: str = "", state: str = "", page: int = 1,
                          else r.email} for r in rows], {"counts":counts,"configured":get_settings().mail_ready})
 
 
+class OptionalAddress(BaseModel):
+    email: EmailStr | None = None
+
+
+def _invitation_snapshot(db: Session, e: Enrolment, actor_institution_id: int) -> dict:
+    first = db.scalar(
+        select(Enrolment)
+        .where(
+            Enrolment.student_identity_id == e.student_identity_id,
+            Enrolment.enrolment_status.in_(["ACTIVE", "COMPLETED"]),
+        )
+        .order_by(Enrolment.id)
+    )
+    is_eligible = bool(first and first.id == e.id and first.institution_id == actor_institution_id)
+    user = db.scalar(
+        select(User).where(
+            User.student_identity_id == e.student_identity_id,
+            User.role == "STUDENT",
+        )
+    )
+    if not user:
+        user = provision(db, e.student_identity)
+        db.commit()
+
+    if user.password_hash != "!pending":
+        return {
+            "id": e.id,
+            "email": "",
+            "has_email": False,
+            "status": "Activated",
+            "eligible": is_eligible,
+            "configured": get_settings().mail_ready,
+        }
+
+    if not is_eligible:
+        return {
+            "id": e.id,
+            "email": "",
+            "has_email": False,
+            "status": "External",
+            "eligible": False,
+            "configured": get_settings().mail_ready,
+        }
+
+    has_email = bool(user.email and not user.email.endswith("@activation.invalid"))
+    queued = db.get(ActivationMail, user.id)
+    access = db.get(Access, user.id)
+    last_action = db.scalar(
+        select(AuditEvent.action)
+        .where(
+            AuditEvent.entity_type == "ACCOUNT",
+            AuditEvent.entity_id == str(user.id),
+            AuditEvent.action.in_(["ACTIVATION_EMAIL_SENT", "ACTIVATION_EMAIL_FAILED", "ACTIVATION_ISSUED"]),
+        )
+        .order_by(AuditEvent.id.desc())
+        .limit(1)
+    )
+    if queued is not None:
+        state = "Queued"
+    elif last_action == "ACTIVATION_EMAIL_FAILED":
+        state = "Failed"
+    elif access and access.expires is not None and access.expires <= time.time():
+        state = "Expired"
+    elif last_action == "ACTIVATION_EMAIL_SENT":
+        state = "Sent"
+    elif last_action == "ACTIVATION_ISSUED":
+        state = "Manual"
+    else:
+        state = "Unsent"
+
+    return {
+        "id": e.id,
+        "email": user.email if has_email else "",
+        "has_email": has_email,
+        "status": state,
+        "eligible": True,
+        "configured": get_settings().mail_ready,
+    }
+
+
+@router.get("/invitations/{eid}")
+def get_invitation(eid: int, actor=Depends(require_roles("INSTITUTION_ADMIN")), db: Session = Depends(get_db)):
+    e = db.get(Enrolment, eid)
+    if not e or e.institution_id != actor.institution_id or e.enrolment_status not in ("ACTIVE", "COMPLETED"):
+        raise HTTPException(404, "Active or completed admission not found.")
+    return ok_response(_invitation_snapshot(db, e, actor.institution_id))
+
+
+@router.patch("/invitations/{eid}", dependencies=[Depends(rate_limit(30, 60, "update-invitation-email"))])
+def set_invitation_email(eid: int, data: Address, actor=Depends(require_roles("INSTITUTION_ADMIN")), db: Session = Depends(get_db)):
+    e = db.scalar(select(Enrolment).where(Enrolment.id == eid, Enrolment.id.in_(eligible()),
+                                         Enrolment.institution_id == actor.institution_id))
+    if not e:
+        raise HTTPException(403, "Only the first eligible institution can manage this activation email.")
+    user = db.scalar(select(User).where(User.student_identity_id == e.student_identity_id,
+                                        User.role == "STUDENT").with_for_update())
+    if not user or user.password_hash != "!pending":
+        raise HTTPException(409, "Only unactivated accounts can be changed.")
+    address = data.email.lower().strip()
+    if address.endswith("@activation.invalid"):
+        raise HTTPException(422, "Enter a deliverable address.")
+    if address != user.email:
+        if db.scalar(select(User.id).where(User.email == address, User.id != user.id)):
+            raise HTTPException(409, "This email is unavailable.")
+        user.email = address
+        try:
+            audit(db, actor, user, "ACTIVATION_ADDRESS_CHANGED")
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "This email is unavailable.") from None
+    return ok_response(_invitation_snapshot(db, e, actor.institution_id))
+
+
 @router.post("/invitations/{eid}", dependencies=[Depends(rate_limit(30,60,"resend"))])
-def resend(eid: int, data: Address, actor=Depends(require_roles("INSTITUTION_ADMIN")), db: Session = Depends(get_db)):
+def resend(eid: int, data: OptionalAddress | None = None, actor=Depends(require_roles("INSTITUTION_ADMIN")), db: Session = Depends(get_db)):
     e = db.scalar(select(Enrolment).where(Enrolment.id == eid, Enrolment.id.in_(eligible()),
                                          Enrolment.institution_id == actor.institution_id))
     if not e:
@@ -287,7 +404,10 @@ def resend(eid: int, data: Address, actor=Depends(require_roles("INSTITUTION_ADM
                                         User.role == "STUDENT").with_for_update())
     if not user or user.password_hash != "!pending":
         raise HTTPException(409, "Only unactivated accounts can be changed.")
-    address = data.email.lower()
+    provided = data.email.lower().strip() if data and data.email else None
+    address = provided or ("" if not user.email or user.email.endswith("@activation.invalid") else user.email.lower())
+    if not address:
+        raise HTTPException(422, "Add email first before sending the activation code.")
     if address.endswith("@activation.invalid"):
         raise HTTPException(422, "Enter a deliverable address.")
     job = db.get(ActivationMail, user.id, with_for_update=True)

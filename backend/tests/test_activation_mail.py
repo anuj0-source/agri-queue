@@ -109,3 +109,76 @@ def test_activation_retries_and_manual_override(client, db_session, monkeypatch)
     eid = client.post(path, headers=headers, json=row).json()["data"]["enrolment"]["id"]
     assert client.post(base+"/accounts/issue", headers=headers, json={"enrolment_id":eid}).is_success
     assert not mail.deliver_one(db_session)
+
+
+def test_student_activation_requires_added_email_then_sends(client, db_session, monkeypatch):
+    headers = institution(client)
+    delivered = []
+    monkeypatch.setattr(mail, "send_activation", lambda addr, code: delivered.append((addr, code)))
+    row = admission()
+    row.pop("email")
+    eid = client.post(path, headers=headers, json=row).json()["data"]["enrolment"]["id"]
+    inv_url = f"{base}/accounts/invitations/{eid}"
+
+    snap = client.get(inv_url, headers=headers).json()["data"]
+    assert snap["has_email"] is False and snap["email"] == "" and snap["eligible"] is True
+
+    # Sending before adding email must prompt to add email first (422).
+    missing = client.post(inv_url, headers=headers, json={})
+    assert missing.status_code == 422
+    assert "Add email first" in missing.text
+
+    # Add student email first via PATCH, then send code to that added email via POST {}.
+    saved = client.patch(inv_url, headers=headers, json={"email": "Added.Student@campus.edu.in"})
+    assert saved.status_code == 200
+    assert saved.json()["data"]["has_email"] is True
+    assert saved.json()["data"]["email"] == "added.student@campus.edu.in"
+
+    queued = client.post(inv_url, headers=headers, json={})
+    assert queued.status_code == 200
+    assert client.get(inv_url, headers=headers).json()["data"]["status"] == "Queued"
+    assert mail.deliver_one(db_session)
+    assert delivered[-1][0] == "added.student@campus.edu.in"
+    assert client.get(inv_url, headers=headers).json()["data"]["status"] == "Sent"
+
+
+def test_institution_invitation(client, db_session, monkeypatch):
+    from tests.test_workflows import admin
+    headers = admin(client)
+    path = base + "/institutions"
+    address = "office@newcampus.edu.in"
+    data = dict(aicte_code="CAMPUS-123", aicte_approval_ref="REF123", name="New campus",
+                institution_type="Engineering", state="Kerala", district="Kannur",
+                address="Campus Road", contact_email=address, contact_phone="1234567890")
+    messages = []
+    monkeypatch.setattr(mail, "transmit", messages.append)
+    assert client.post(path, headers=headers, json=dict(data, admin_password="Password123")).status_code == 422
+    result = client.post(path, headers=headers, json=data)
+    assert result.status_code == 201
+    iid = result.json()["data"]["id"]
+    assert client.post(path, headers=headers, json=dict(data, aicte_code="SECOND")).status_code == 409
+    resend = f"{path}/{iid}/resend-activation"
+    assert client.post(resend, headers=institution(client)).status_code == 403
+    def deliver():
+        assert mail.deliver_one(db_session)
+        assert messages[-1]["To"] == address
+        assert "institution account" in messages[-1]["Subject"]
+        return messages[-1].get_body(("plain",)).get_content().splitlines()[2]
+    code = deliver()
+    assert client.post(resend, headers=headers).is_success
+    def redeem(code, email=address):
+        return client.post(base+"/accounts/redeem", json=dict(
+            email=email, code=code, next_password="NewPassword123"))
+    assert redeem(code).status_code == 400
+    fresh = deliver()
+    assert redeem(fresh, "wrong@newcampus.edu.in").status_code == 400
+    def status(value):
+        assert client.patch(f"{path}/{iid}/status", headers=headers,
+                            json=dict(approval_status=value, reason="Check activation")).is_success
+    status("SUSPENDED")
+    assert redeem(fresh).status_code == 400
+    assert client.post(resend, headers=headers).status_code == 409
+    status("APPROVED")
+    assert redeem(fresh).status_code == 400
+    assert redeem(deliver()).is_success
+    assert client.post(resend, headers=headers).status_code == 409

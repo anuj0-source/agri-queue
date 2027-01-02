@@ -1,3 +1,5 @@
+import { PanelSketch } from './PanelSketch';
+import { StudentPortrait } from './StudentPortrait';
 import {Dropdown} from './Dropdown';
 import { useState, type ReactNode } from 'react';
 import {
@@ -22,8 +24,7 @@ interface OverviewProps {
 }
 
 const fmt = (n: number) => n.toLocaleString('en-IN');
-const tones = ['pine', 'sand', 'slate', 'clay', 'plum'];
-const toneFor = (s: string) => tones[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % tones.length];
+const admissionDate = new Intl.DateTimeFormat('en-GB', {day:'numeric', month:'short', year:'numeric', timeZone:'UTC'});
 
 function greeting() {
   const h = new Date().getHours();
@@ -38,6 +39,7 @@ function Capacity({ courses, open }: { courses: IntakeSummary[]; open: () => voi
   const count = (s: IntakeSummary['compliance_status']) => rows.filter(r => r.compliance_status === s).length;
   return <section className="vs-card dash-panel capacity">
     <div className="panel-title">
+      <PanelSketch kind="capacity" />
       <div><h2>Course capacity</h2><p className="caption">Active enrolments against permitted seats</p></div>
       <Dropdown aria-label="Filter capacity by academic year" value={year} onChange={e => setYear(e.target.value)}>
         <option value="">All years</option>
@@ -52,16 +54,22 @@ function Capacity({ courses, open }: { courses: IntakeSummary[]; open: () => voi
     <div className="bars">
       {rows.slice(0, 5).map((c, i) => {
         const state = c.potential_excess ? 'over' : c.compliance_status === 'NEAR_CAPACITY' ? 'near' : '';
+        const scale = Math.max(c.total_permitted_seats, c.actual_enrolment, 1);
+        const filled = Math.min(c.actual_enrolment, c.total_permitted_seats);
         return <div key={c.course_id} className="bar-row">
           <div className="bar-label">
             <span title={c.institution_name ? c.institution_name + ' · ' + c.branch : c.branch}>
               {c.course_name} · {c.branch}<small>{c.institution_name ? c.institution_name + ' · ' : ''}{c.academic_year}</small>
             </span>
             <b>{c.actual_enrolment}<em> / {c.total_permitted_seats}</em>
-              <mark className={state}>{Math.round(c.utilization_pct)}%</mark></b>
+              <mark className={state}>{Math.round(c.utilization_pct)}%</mark>
+              {c.potential_excess > 0 && <strong>{c.potential_excess} over</strong>}</b>
           </div>
-          <div className="track"><i className={state}
-            style={{ width: Math.min(c.utilization_pct, 100) + '%', animationDelay: i * 70 + 'ms' }} /></div>
+          <div className="seat-meter" aria-hidden="true">
+            <i className={state}
+            style={{ width: filled / scale * 100 + '%', animationDelay: i * 70 + 'ms' }} />
+            {c.potential_excess > 0 && <span style={{width: c.potential_excess / scale * 100 + '%'}} />}
+          </div>
         </div>;
       })}
       {!rows.length && <p className="caption">No courses for this selection.</p>}
@@ -120,26 +128,27 @@ export function Overview({ courses, students, institutions, reviews, actions, on
     <div className="overview-grid">
       <Capacity courses={courses} open={onCourses} />
       <section id="review-priorities" tabIndex={-1} className="vs-card dash-panel priorities">
-        <div className="panel-title"><div><h2>Needs attention</h2><p className="caption">Items awaiting your review</p></div>
+        <div className="panel-title"><PanelSketch kind="reviews" /><div><h2>Needs attention</h2><p className="caption">{openItems ? 'Review queue' : 'No pending reviews'}</p></div>
           <span className={'pill ' + (openItems ? 'pill-warn' : 'pill-ok')}>{openItems ? `${openItems} open` : 'All clear'}</span></div>
         <div className="review-list">
-          {reviews.map(item => <button key={item.title} onClick={item.open} className={item.value ? 'has-items' : ''}>
-            <b>{item.value ? item.value : <CheckCircle2 size={15} />}</b>
-            <span>{item.title}<small>{item.value ? 'Review required' : 'Nothing pending'}</small></span>
-            <ChevronRight size={16} />
+          {[...reviews].sort((a,b) => b.value - a.value).map(item => <button key={item.title} onClick={item.open} className={item.value ? 'has-items' : ''}>
+            <b>{item.value ? item.value : <CheckCircle2 aria-label="Clear" size={19} />}</b>
+            <span>{item.title}{item.value > 0 && <small>Review now <ArrowRight size={14} /></small>}</span>
+            {!item.value && <ChevronRight size={16} />}
           </button>)}
         </div>
       </section>
     </div>
 
     <section className="vs-card recent">
-      <div className="panel-title"><div><h2>Recent admissions</h2><p className="caption">Latest students added to the registry</p></div>
+      <div className="panel-title"><PanelSketch kind="register" /><div><h2>Recent admissions</h2><p className="caption">Select a student to view their history</p></div>
         <button className="view-link" onClick={onStudents}>All students <ArrowRight size={15} /></button>
       </div>
       {recent.map(s => <button key={s.id} className="recent-entry" onClick={() => onHistory(s)}>
-        <span className={'monogram mono-' + toneFor(s.full_name)}>{s.full_name.split(' ').map(n => n[0]).slice(0, 2).join('')}</span>
+        <span className="recent-face"><StudentPortrait index={s.student_identity_id} gender={s.gender??null}/></span>
         <span>{s.full_name}<small>{s.institution_student_id} · APAAR {s.masked_apaar}</small></span>
         <span>{s.course_name} · {s.branch}<small>{institutions === undefined ? s.academic_year : s.institution_name}</small></span>
+        <time dateTime={s.admission_date}>{admissionDate.format(new Date(s.admission_date))}</time>
         <StatusBadge status={s.enrolment_status} /><ChevronRight size={16} />
       </button>)}
       {!recent.length && <p className="caption p-5">Admissions will appear here when students are added.</p>}

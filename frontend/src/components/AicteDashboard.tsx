@@ -1,10 +1,11 @@
-import { useToastBridge } from './toastStore';
+import { toast, useToastBridge } from './toastStore';
 import { FormModal, FormSection } from './FormModal';
 import { usePersistedDraft, useSessionState } from './usePersistedDraft';
 import { ReportLibrary } from './ReportLibrary';
 import { ReviewActions } from './ReviewActions';
 import { InputField } from './InputField';
 import { CollegeDirectory, StudentDirectory } from './StudentDirectory';
+import {Performance} from './Performance';
 import {Outlook} from './Outlook';
 import { Overview } from './Overview';
 import { listAll } from '../api/client';
@@ -12,20 +13,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import {
 
   Ban,
-  BarChart3,
   Building2,
   Check,
   CheckCircle2,
   FileSpreadsheet,
-  LayoutDashboard,
   Lock,
   Plus,
   RefreshCw,
-  Settings,
-  ShieldAlert,
   ShieldCheck,
-  Users,
-} from 'lucide-react';
+  } from 'lucide-react';
 import { useConfirmation } from './useConfirmation';
 import { ActionButton } from './ActionButton';
 import { apiRequest } from '../api/client';
@@ -69,9 +65,7 @@ const INST_DEFAULTS = {
   address: '',
   contact_email: '',
   contact_phone: '',
-  admin_email: '',
   admin_name: '',
-  admin_password: '',
 };
 
 export function AicteDashboard({
@@ -103,7 +97,7 @@ export function AicteDashboard({
   useToastBridge(actionMsg, setActionMsg, 'success');
 
   const [analyticsSubTab, setAnalyticsSubTab] = useState<
-    'overview' | 'outlook' | 'courses' | 'compliance' | 'quality'
+    'overview' | 'performance' | 'outlook' | 'courses' | 'compliance' | 'quality'
   >('overview');
   const [roster, setRoster] = useState<number | null>(null);
   const [alertFilter, setAlertFilter] = useState<'ALL' | 'OPEN' | 'CROSS_INSTITUTION'>('ALL');
@@ -115,9 +109,7 @@ export function AicteDashboard({
     setValue: setInstForm,
     isDirty: instDirty,
     clearDraft: clearInstDraft,
-  } = usePersistedDraft(`${storageScope}:draft:new-inst`, INST_DEFAULTS, {
-    excludeKeys: ['admin_password'],
-  });
+  } = usePersistedDraft(`${storageScope}:draft:new-inst-v2`, INST_DEFAULTS);
   const [historyStudent, setHistoryStudent] = useState<EnrolmentRecord | null>(null);
 
 
@@ -200,25 +192,43 @@ export function AicteDashboard({
     }
   }
 
+  function showInvitation(email: string, ready: boolean) {
+    if (ready) toast.success(email, {title: 'Activation code queued', artwork: 'mail'});
+    else toast.warning('Invitation queued for ' + email + '. Delivery will start once SMTP is configured.');
+  }
+
+  async function resendInvitation(id: number, email: string) {
+    if (!await ask({
+      title: 'Resend activation code?',
+      description: 'A new code will be emailed to ' + email + '. The previous code will stop working.',
+      action: 'Resend code', tone: 'send',
+    })) return;
+    try {
+      const res = await apiRequest<{mail_ready:boolean}>('/institutions/' + id + '/resend-activation', {method:'POST'});
+      showInvitation(email, res.data.mail_ready);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not resend the invitation.');
+    }
+    await loadAll();
+  }
+
   async function handleRegisterInstitution(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setActionMsg(null);
     setRegisteringInst(true);
     try {
-      await apiRequest('/institutions', {
+      const invitation = await apiRequest<{created_admin_email:string;mail_ready:boolean}>('/institutions', {
         method: 'POST',
         body: JSON.stringify({
           ...instForm,
           approval_status: 'APPROVED',
-          admin_email: instForm.admin_email || null,
           admin_name: instForm.admin_name || null,
-          admin_password: instForm.admin_password || null,
         }),
       });
       clearInstDraft(INST_DEFAULTS);
       setShowNewInst(false);
-      setActionMsg('Institution registered and logged in audit trail.');
+      showInvitation(invitation.data.created_admin_email, invitation.data.mail_ready);
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.');
@@ -253,19 +263,18 @@ export function AicteDashboard({
     ? a.investigation_status === 'OPEN' : a.evidence.flag_type === 'CROSS_INSTITUTION'));
   const records = new Map(students.map(s => [s.id, s]));
   const navItems: NavItem[] = [
-    { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="h-4 w-4" />, section: 'Overview' },
-    { id: 'institutions', label: 'Institutions', icon: <Building2 className="h-4 w-4" />, section: 'Registry' },
-    { id: 'students', label: 'Students', icon: <Users className="h-4 w-4" />, section: 'Registry' },
-    { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="h-4 w-4" />, section: 'Intelligence' },
+    { id: 'dashboard', label: 'Dashboard', section: 'Overview' },
+    { id: 'institutions', label: 'Institutions', section: 'Registry' },
+    { id: 'students', label: 'Students', section: 'Registry' },
+    { id: 'analytics', label: 'Analytics', section: 'Intelligence' },
     {
       id: 'anomalies',
       label: 'Anomalies',
-      icon: <ShieldAlert className="h-4 w-4" />,
       badge: openDupCount + standalone.filter(a => a.investigation_status === 'OPEN').length,
       section: 'Intelligence',
     },
-    { id: 'reports', label: 'Reports', icon: <FileSpreadsheet className="h-4 w-4" />, section: 'Governance' },
-    { id: 'settings', label: 'Audit', icon: <Settings className="h-4 w-4" />, section: 'Governance' },
+    { id: 'reports', label: 'Reports', section: 'Governance' },
+    { id: 'settings', label: 'Audit', section: 'Governance' },
   ];
 
   const filteredDuplicates = duplicates.filter((d) => {
@@ -397,6 +406,7 @@ export function AicteDashboard({
                         <td data-label="Institution Name" className="px-4 py-3">
                           <div className="font-bold text-slate-900">{inst.name}</div>
                           <div className="text-[11px] font-mono text-blue-700">{inst.aicte_code} · {inst.institution_type}</div>
+                          {inst.activation_email && <div className="text-xs mt-1">Awaiting activation · {inst.activation_email}</div>}
                         </td>
                         <td data-label="State" className="px-4 py-3 text-slate-700">{inst.state}</td>
                         <td data-label="Active / Intake" className="px-4 py-3 min-w-[140px]">
@@ -422,6 +432,11 @@ export function AicteDashboard({
                         <td data-label="Actions" className="px-4 py-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             {inst.approval_status !== 'REMOVED' && <>
+                            {inst.approval_status === 'APPROVED' && inst.activation_email && (
+                              <ActionButton variant="pill-teal" size="xs" onClick={() => resendInvitation(inst.id, inst.activation_email!)}>
+                                Resend code
+                              </ActionButton>
+                            )}
                             {inst.approval_status !== 'APPROVED' && (
                               <ActionButton
                                 variant="pill-teal"
@@ -473,6 +488,7 @@ export function AicteDashboard({
                   [
                     ['overview', 'Overview'],
                     ['outlook','India & outlook'],
+                    ['performance','Academic performance'],
                     ['courses', 'Course Analytics'],
                     ['compliance', 'Intake Compliance'],
                     ['quality', 'Quality Scores'],
@@ -494,6 +510,7 @@ export function AicteDashboard({
               </div>
             </div>
 
+            {analyticsSubTab === 'performance' && <Performance courses={overview.intake_compliance}/>}
             {analyticsSubTab === 'outlook' && <Outlook/>}
             {analyticsSubTab === 'overview' && (
               <div className="grid lg:grid-cols-3 gap-6">
@@ -854,6 +871,7 @@ export function AicteDashboard({
         )}
       </div>
       <FormModal
+        scene="campus"
         open={showNewInst}
         onClose={() => {
           clearInstDraft(INST_DEFAULTS);
@@ -862,7 +880,7 @@ export function AicteDashboard({
         onSubmit={handleRegisterInstitution}
         eyebrow="National Registry"
         title="Register new institution"
-        subtitle="Onboard an AICTE-approved institution and provision its primary administrator account."
+        subtitle="Register the campus and invite its administrator by email."
         icon={<Building2 size={20} />}
         size="lg"
         submitLabel={registeringInst ? 'Registering…' : 'Register institution'}
@@ -918,13 +936,6 @@ export function AicteDashboard({
             required
           />
           <InputField
-            label="Contact Email *"
-            type="email"
-            value={instForm.contact_email}
-            onChange={(v) => setInstForm({ ...instForm, contact_email: v })}
-            required
-          />
-          <InputField
             label="Contact Phone *"
             value={instForm.contact_phone}
             onChange={(v) => setInstForm({ ...instForm, contact_phone: v })}
@@ -941,28 +952,21 @@ export function AicteDashboard({
         </FormSection>
 
         <FormSection
-          title="Administrator account"
-          description="Credentials for the institution's nodal officer. Passwords are never saved in browser drafts."
-          columns={3}
+          title="Administrator invitation"
+          description="The institution uses this address to sign in. We’ll email a one-time code so the administrator can set their own password within 30 minutes."
+          columns={2}
         >
           <InputField
-            required
-            label="Admin Login Email *"
+            label="Institution email *"
             type="email"
-            value={instForm.admin_email}
-            onChange={(v) => setInstForm({ ...instForm, admin_email: v })}
+            value={instForm.contact_email}
+            onChange={(v) => setInstForm({ ...instForm, contact_email: v })}
+            required
           />
           <InputField
             label="Admin Full Name"
             value={instForm.admin_name}
             onChange={(v) => setInstForm({ ...instForm, admin_name: v })}
-          />
-          <InputField
-            required
-            label="Admin Password (Min 8) *"
-            type="password"
-            value={instForm.admin_password}
-            onChange={(v) => setInstForm({ ...instForm, admin_password: v })}
           />
         </FormSection>
       </FormModal>

@@ -1,3 +1,4 @@
+import {SemesterJourney} from './SemesterJourney';
 import {Dropdown} from './Dropdown';
 import { useEffect, useState } from 'react';
 import { ActionButton as Button } from './ActionButton';
@@ -10,41 +11,44 @@ type Progress = {mode:string; backlogs:number; note:string; serial?:string; grad
 type Subject = {id:number;subject:string;semester:number;marks:number|null;recorded:string;cleared:string|null;result:number|null};
 import {MetricArt} from './MetricArt';
 import {Credits,type Ledger} from './Credits';
-type Term = {credits:Ledger;subjects:Subject[];graduation_block:string|null;earliest:string|null; progress?:Progress; id: number; institution: string; course: string; admitted: string; year: number;
-  semester: number; status: string; events: {date: string; status?: string; action: string; semester?: number}[] };
+export type Term = {cohort:string;admission_category:string;final_semester:number|null;graduation_eligible:boolean;review:boolean;grade_backlogs:Ledger['entries'];credits:Ledger;subjects:Subject[];graduation_block:string|null;earliest:string|null; progress?:Progress; id: number; institution: string; course: string; admitted: string; year: number;
+  semester: number; status: string; events: {subject?:string;date: string; status?: string; action: string; semester?: number}[] };
 
 export function Timeline({ identity, manage, selected }: { identity: number; manage?:boolean; selected?:number }) {
   const [terms, setTerms] = useState<Term[]>([]);
   const [error, setError] = useState(false);
   useEffect(() => {
-    const controller = new AbortController();
-    const load = () => apiRequest<Term[]>('/students/' + identity + '/timeline', { signal: controller.signal })
+    let request:AbortController|undefined;
+    const load = () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      return apiRequest<Term[]>('/students/' + identity + '/timeline', { signal: controller.signal })
       .then(res => {setTerms(res.data); setError(false);})
       .catch(() => {if (!controller.signal.aborted) setError(true);});
+    };
     void load();
     window.addEventListener('academic-update', load);
-    return () => {controller.abort(); window.removeEventListener('academic-update', load);};
+    return () => {request?.abort(); window.removeEventListener('academic-update', load);};
   }, [identity]);
   return <section className="academic-timeline vs-card p-5 space-y-4 text-xs">
     <h3 className="font-bold text-blue-950 text-sm">Academic history</h3>
     {error && <p>Could not load academic history.</p>}
     {!terms.length&&!error&&<p>Loading academic history…</p>}
     {[...terms].sort((a,b)=>Number(b.id===selected)-Number(a.id===selected)).map(t => <div key={t.id} className="border-l-2 border-blue-300 pl-4 space-y-2">
-      {selected?<div className="term-heading">
+      <div className="journey-course">
         <MetricArt kind="Building2" utilisation={0}/>
-        <div><strong>{t.course}</strong><p>{t.institution}</p></div>
+        <div><strong>{t.course}</strong><p>{t.institution} · {t.cohort}</p></div>
         <StatusBadge status={t.status}/>
-      </div>:<div className="flex justify-between flex-wrap gap-2"><strong>{t.course}</strong><StatusBadge status={t.status} /></div>}
-      {selected?<dl className="term-summary">
-        <div><dt>Admitted</dt><dd>{new Date(t.admitted+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'numeric'})}</dd></div>
-        <div><dt>Study year</dt><dd>Year {t.year}</dd></div>
-        <div><dt>Semester</dt><dd>{t.semester}</dd></div>
-        <div><dt>CGPA</dt><dd>{t.credits.gpa?.toFixed(2)??'—'}</dd></div>
-      </dl>:<><div>{t.institution}</div>
-      <div className="text-slate-600">Admitted {t.admitted} · Year {t.year} · Semester {t.semester}</div></>}
-      <Credits showGpa={!selected} eid={t.id} ledger={t.credits} semester={t.semester} editable={!!manage&&t.status==='ACTIVE'}/>
+      </div>
+      <SemesterJourney term={t}/>
+      {!!t.grade_backlogs?.length&&<p className="rounded-lg bg-amber-50 p-3 text-amber-900">
+        Result backlogs · {t.grade_backlogs.map(g=>g.code+' (semester '+g.semester+')').join(', ')}. A published passing result clears each subject.
+      </p>}
+      {t.status==='ACTIVE'&&<p className="font-semibold">{t.graduation_eligible?'Eligible for graduation · Awaiting registrar approval':'Graduation · '+t.graduation_block}</p>}
+      <Credits review={t.review} showGpa={false} eid={t.id} ledger={t.credits} semester={t.semester} editable={!!manage&&t.status==='ACTIVE'}/>
       <AcademicRecord key={[t.id,t.progress?.mode,t.progress?.serial,t.events.length].join("-")} term={t} manage={manage}/>
-      <details className="changes"><summary className="cursor-pointer text-blue-700">Record changes ({t.events.length})</summary>
+      <details className="changes"><summary className="cursor-pointer">Record changes ({t.events.length})</summary>
         {t.events.map((e,i) => <p key={i} className="mt-2 text-slate-600">{e.date} · {e.action.toLowerCase().replaceAll('_',' ')} {e.status} {e.semester && '· Semester ' + e.semester}</p>)}
       </details>
     </div>)}

@@ -1,15 +1,15 @@
 """Authentication endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from fastapi import Request, APIRouter, Depends, HTTPException, status
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user, ensure_access
 from app.core.rate_limit import rate_limit
 from app.core.responses import ok_response
-from app.core.security import create_access_token, verify_password
+from app.core.security import create_access_token, decode_access_token, verify_password
 from app.models.institution import Institution
-from app.models.user import User
+from app.models.user import User, LoginSession
 from app.schemas.auth import LoginRequest, UserProfile
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -53,21 +53,33 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     access = account(db, user)
     verify_factor(db, access, payload.otp)
     version = access.version
-    db.commit()
     token = create_access_token(
         version=version,
         subject=str(user.id),
         role=user.role,
         institution_id=user.institution_id,
     )
+    claims = decode_access_token(token)
+    db.execute(delete(LoginSession).where(LoginSession.expires <= claims["iat"]))
+    db.add(LoginSession(jti=claims["jti"],user_id=user.id,expires=claims["exp"]))
     profile = _build_user_profile(db, user)
+    db.commit()
     return ok_response(
         {
             "access_token": token,
             "token_type": "bearer",
+            "expires_in": claims["exp"]-claims["iat"],
             "user": profile.model_dump(),
         }
     )
+
+
+@router.post("/logout")
+def logout(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    db.execute(delete(LoginSession).where(LoginSession.jti==request.state.jwt_claims["jti"],
+                                         LoginSession.user_id==user.id))
+    db.commit()
+    return ok_response(True)
 
 
 @router.get("/me")

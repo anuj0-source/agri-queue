@@ -16,7 +16,8 @@ from app.models.user import User
 from app.models.workflows import Destination, Schedule, SubjectBacklog
 from app.core.vault import reveal
 from app.services.credits import ledger
-from app.services.progression import graduation_block, earliest_completion
+from app.services.grading import review_required
+from app.services.progression import graduation_block, earliest_completion, local_date
 from app.services.admissions import Notice, admission_changed, study_year
 from app.services.audit_service import record_audit_event
 
@@ -58,20 +59,16 @@ def mark_read(through: int, user=Depends(get_current_user), db: Session = Depend
 
 @router.get("/notifications/stream")
 async def stream(request: Request, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    from app.models.workflows import Access
-    initial = db.get(Access, user.id)
-    version = initial.version if initial else 0
+    from app.core.deps import session_user
+    claims = request.state.jwt_claims
     uid, engine = user.id, db.get_bind()
-    db.close()  # Never reserve a pool connection while waiting for a change.
+    db.close()
 
     def cursor():
         with Session(engine) as session:
-            state = session.get(Access, uid)
-            if state and state.version != version:
-                return None
-            account = session.get(User, uid)
-            if not account or not account.is_active or (account.role == "INSTITUTION_ADMIN" and
-                    account.institution.approval_status != "APPROVED"):
+            account = session_user(session,claims)
+            if not account or (account.role == "INSTITUTION_ADMIN" and
+                    (not account.institution or account.institution.approval_status != "APPROVED")):
                 return None
             return session.scalar(select(func.max(Notice.id)).where(Notice.user_id == uid)) or 0
 
@@ -136,8 +133,13 @@ def timeline(identity_id: int, actor=Depends(get_current_user), db: Session = De
         events = []
         for event in history:
             values = json.loads(event.new_value_json or "{}")
+            semester = values.get("semester") or values.get("current_semester")
             events.append(dict(action=event.action, date=event.created_at.date().isoformat(),
-                               status=values.get("alumni") or values.get("enrolment_status"), semester=values.get("current_semester")))
+                               status=values.get("alumni") or values.get("enrolment_status"),
+                               subject=values.get("subject") if event.action in (
+                                   "CREDIT_ADDED","CREDIT_UPDATED","CREDIT_REMOVED","BACKLOG_OPENED","BACKLOG_CLEARED"
+                               ) else None,
+                               semester=semester if isinstance(semester,int) and 1<=semester<=12 else None))
         p = e.progress
         progress = None
         if p:
@@ -149,10 +151,19 @@ def timeline(identity_id: int, actor=Depends(get_current_user), db: Session = De
                          result=b.result) for b in db.scalars(select(SubjectBacklog).where(
                              SubjectBacklog.enrolment_id==e.id).order_by(SubjectBacklog.id))]
         plan = db.get(Schedule,e.course_id)
-        result.append(dict(id=e.id, progress=progress, subjects=subjects,credits=ledger(db,e),
-                           graduation_block=graduation_block(db,e),
-                           earliest=earliest_completion(plan).isoformat() if plan else None, course=e.course.course_name + " · " + e.course.branch,
+        grades = ledger(db,e)
+        earliest = max(earliest_completion(plan), e.admission_date) if plan else None
+        block = graduation_block(db,e)
+        if not block and earliest and earliest > local_date():
+            block = f"Teaching period ends on {earliest}."
+        result.append(dict(id=e.id, progress=progress, subjects=subjects,credits=grades,
+                           review=review_required(db,e.course_id) if actor.role=="INSTITUTION_ADMIN" else False,
+                           grade_backlogs=[r for r in grades["entries"] if r["points"]<4],
+                           graduation_block=block, graduation_eligible=not block and e.enrolment_status=="ACTIVE",
+                           earliest=earliest.isoformat() if earliest else None, course=e.course.course_name + " · " + e.course.branch,
                            institution=e.institution.name, admitted=e.admission_date.isoformat(),
                            year=study_year(e), semester=e.current_semester, status=e.enrolment_status,
+                           cohort=e.academic_year, admission_category=e.admission_category,
+                           final_semester=plan.maximum if plan else None,
                            events=events))
     return ok_response(result)

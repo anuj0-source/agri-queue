@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import secrets
 import bcrypt
 import jwt
 from app.core.config import get_settings
@@ -27,22 +28,39 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 
+ISSUER = "vidya-setu"
+AUDIENCE = "vidya-setu-api"
+# Local installs without a configured key expire all sessions on process restart.
+_SIGNING_KEY = settings.JWT_SIGNING_KEY or (
+    settings.SECRET_KEY if settings.ENVIRONMENT == "production" else secrets.token_urlsafe(48)
+)
+
+
 def create_access_token(subject: str, role: str, institution_id: int | None = None, version: int = 0) -> str:
-    """Create a signed JWT access token."""
     now = datetime.now(timezone.utc)
     payload = {
-        "sub": subject, "version": version,
-        "role": role,
-        "institution_id": institution_id,
+        "iss": ISSUER, "aud": AUDIENCE, "jti": secrets.token_hex(16), "token_use": "access",
+        "sub": subject, "version": version, "role": role, "institution_id": institution_id,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)).timestamp()),
     }
-    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return jwt.encode(payload, _SIGNING_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict:
-    """Decode and validate a JWT access token."""
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    claims = jwt.decode(token, _SIGNING_KEY, algorithms=[settings.JWT_ALGORITHM],
+        issuer=ISSUER, audience=AUDIENCE, options={
+            "strict_aud": True,
+            "require": ["iss","aud","sub","jti","iat","exp","version","role","token_use"],
+        })
+    if (claims["token_use"] != "access" or "institution_id" not in claims
+            or not isinstance(claims["sub"],str) or not claims["sub"].isascii()
+            or not claims["sub"].isdecimal() or not 0 < int(claims["sub"]) <= 2**63-1
+            or not isinstance(claims["jti"],str) or len(claims["jti"]) != 32
+            or any(type(claims[k]) is not int for k in ("iat","exp","version"))
+            or claims["exp"] <= claims["iat"]):
+        raise jwt.InvalidTokenError("Invalid access token claims")
+    return claims
 
 
 def mask_apaar_id(apaar_id: str | None) -> str:

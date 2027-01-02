@@ -2,7 +2,7 @@ import {Dropdown} from './Dropdown';
 import {useEffect, useRef, useState, type FormEvent} from 'react';
 import {PromotionReview} from './PromotionReview';
 import {toast} from './toastStore';
-import {Check, Copy} from 'lucide-react';
+import {AlertCircle, Check, CheckCircle2, Copy, Mail, Pencil, Send} from 'lucide-react';
 import {apiRequest, downloadFile} from '../api/client';
 import type {EnrolmentRecord, IntakeSummary, StudentWalletData} from '../types/api';
 import {ActionButton as Button} from './ActionButton';
@@ -33,7 +33,7 @@ function useRows<T>(path:string) {
   return {rows,save,error:error && <p role="alert">{error}</p>};
 }
 
-export function Redeem({back,forgot}:{back:()=>void;forgot:boolean}) {
+export function Redeem({back,forgot,institution}:{back:()=>void;forgot:boolean;institution:boolean}) {
   const [code,setCode]=useState('');
   const [email,setEmail]=useState('');
   const [mail,setMail]=useState(forgot);
@@ -57,11 +57,13 @@ export function Redeem({back,forgot}:{back:()=>void;forgot:boolean}) {
     finally {setBusy(false);}
   }
   return <form onSubmit={submit}>
-    <h2>{code?'Account ready':mail?'Reset password':'Activate or recover'}</h2>
+    <h2>{code?'Account ready':mail?'Reset password':forgot?'Recover account':institution?'Activate institution account':'Activate student account'}</h2>
     {code?<Recovery code={code}/>:<>
       <p>{request?'Enter your sign-in address to request a reset code.':mail?
         'If this account is active, check your inbox for a code valid for 15 minutes.':
-        'Use your admission email and activation code, a saved recovery code or an administrator reset code. Recovery resets your authenticator.'}</p>
+        forgot ? 'Use a saved recovery code or an administrator reset code. Recovery resets your authenticator.' :
+        institution ? 'Enter the institution email registered by AICTE and the code sent to that inbox. Codes expire after 30 minutes.' :
+        'Use your admission email and the activation code sent to your inbox.'}</p>
       <label>Email address<input name="email" required type="email" value={email} readOnly={mail && requested} onChange={e=>setEmail(e.target.value)}/></label>
       {!request && <>
         <label>One-time code<input required name="code" minLength={16} autoComplete="off"/></label>
@@ -112,22 +114,301 @@ function IssuedCode({code, hide}: {code: string; hide: () => void}) {
   </div>;
 }
 
+type InvitationSnapshot = {
+  id: number;
+  email: string;
+  has_email: boolean;
+  status: 'Activated' | 'External' | 'Queued' | 'Sent' | 'Failed' | 'Expired' | 'Manual' | 'Unsent';
+  eligible: boolean;
+  configured: boolean;
+};
+
+const ACTIVATION_BADGE: Record<InvitationSnapshot['status'], { label: string; cls: string }> = {
+  Activated: { label: 'Activated', cls: 'status status-good' },
+  Sent: { label: 'Code sent', cls: 'status status-good' },
+  Queued: { label: 'Queued for delivery', cls: 'status status-review' },
+  Failed: { label: 'Delivery failed', cls: 'status status-risk' },
+  Expired: { label: 'Previous code expired', cls: 'status status-review' },
+  Manual: { label: 'Ready to send', cls: 'status' },
+  Unsent: { label: 'Ready to send', cls: 'status' },
+  External: { label: 'External admission', cls: 'status' },
+};
+
+function StudentActivation({ eid, expanded }: { eid: number; expanded?: boolean }) {
+  const [info, setInfo] = useState<InvitationSnapshot | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState('');
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [promptMissing, setPromptMissing] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const { ask, confirmation } = useConfirmation();
+  const loading = !loaded;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<InvitationSnapshot>(`/accounts/invitations/${eid}`, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setInfo(res.data);
+        setEmailInput(res.data.email);
+        setEditingEmail(false);
+        setPromptMissing(false);
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) fail(errorText(err));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoaded(true);
+      });
+    return () => controller.abort();
+  }, [eid]);
+
+  // Refresh status shortly after queuing so "Queued" flips to "Code sent" when the mail worker finishes.
+  useEffect(() => {
+    if (info?.status !== 'Queued') return;
+    const controller = new AbortController();
+    const t1 = window.setTimeout(() => {
+      apiRequest<InvitationSnapshot>(`/accounts/invitations/${eid}`, { signal: controller.signal })
+        .then((res) => { if (!controller.signal.aborted) setInfo(res.data); })
+        .catch(() => {});
+    }, 2200);
+    const t2 = window.setTimeout(() => {
+      apiRequest<InvitationSnapshot>(`/accounts/invitations/${eid}`, { signal: controller.signal })
+        .then((res) => { if (!controller.signal.aborted) setInfo(res.data); })
+        .catch(() => {});
+    }, 5200);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      controller.abort();
+    };
+  }, [eid, info?.status]);
+
+  async function handleSaveEmail(e: FormEvent) {
+    e.preventDefault();
+    const next = emailInput.trim();
+    if (!next) return;
+    setBusy(true);
+    fail('');
+    try {
+      const res = await post<InvitationSnapshot>(`/accounts/invitations/${eid}`, { email: next }, 'PATCH');
+      setInfo(res);
+      setEmailInput(res.email);
+      setEditingEmail(false);
+      setPromptMissing(false);
+      toast.success(`Student email saved (${res.email}).`);
+    } catch (err) {
+      fail(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSendCode() {
+    if (!info) return;
+    if (!info.has_email || !info.email) {
+      setPromptMissing(true);
+      setEditingEmail(true);
+      toast.warning('Add email first before sending an activation code.', { title: 'Add email first' });
+      window.requestAnimationFrame(() => emailRef.current?.focus());
+      return;
+    }
+    const resend = info.status === 'Sent' || info.status === 'Queued' || info.status === 'Expired' || info.status === 'Failed';
+    if (
+      !(await ask({
+        title: resend ? 'Resend activation code?' : 'Send activation code?',
+        description: `A new one-time activation code valid for 30 minutes will be emailed to ${info.email}. Any earlier code will expire.`,
+        action: resend ? 'Resend code' : 'Send code',
+        tone: 'send',
+      }))
+    ) {
+      return;
+    }
+    setBusy(true);
+    fail('');
+    try {
+      await post(`/accounts/invitations/${eid}`, {});
+      setInfo({ ...info, status: 'Queued' });
+      toast.success(info.email, {title:'Activation code queued', artwork:'mail'});
+    } catch (err) {
+      fail(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canResend = info && ['Sent', 'Queued', 'Expired', 'Failed'].includes(info.status);
+
+  return (
+    <details open={expanded} className="workflow">
+      <summary>Student activation</summary>
+      <p>
+        Send a one-time activation code directly to the student’s registered email address. The code remains valid for 30 minutes and is never shown on screen.
+      </p>
+
+      {loading && <p className="activation-loading">Checking student activation status…</p>}
+
+      {!loading && info && info.status === 'Activated' && (
+        <div className="activation-box activation-box-good" role="status">
+          <span className="activation-icon"><CheckCircle2 size={18} /></span>
+          <div className="activation-copy">
+            <div className="activation-head">
+              <strong>Student account is active</strong>
+              <span className={ACTIVATION_BADGE.Activated.cls}>{ACTIVATION_BADGE.Activated.label}</span>
+            </div>
+            <p>This student has already completed account activation and can manage sign-in or password recovery from the portal.</p>
+          </div>
+        </div>
+      )}
+
+      {!loading && info && info.status !== 'Activated' && !info.eligible && (
+        <div className="activation-box" role="status">
+          <span className="activation-icon"><Mail size={18} /></span>
+          <div className="activation-copy">
+            <strong>Managed by original admitting institution</strong>
+            <p>Only the institution that recorded the student’s first active admission can send initial activation emails.</p>
+          </div>
+        </div>
+      )}
+
+      {!loading && info && info.status !== 'Activated' && info.eligible && (
+        <div className="activation-panel">
+          {info.has_email ? (
+            <div className="activation-box">
+              <span className="activation-icon"><Mail size={18} /></span>
+              <div className="activation-copy">
+                <div className="activation-head">
+                  <span className="activation-eyebrow">Registered student email</span>
+                  <span className={ACTIVATION_BADGE[info.status].cls}>{ACTIVATION_BADGE[info.status].label}</span>
+                </div>
+                <strong className="activation-address">{info.email}</strong>
+              </div>
+              {!editingEmail && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  icon={<Pencil size={13} />}
+                  disabled={busy}
+                  onClick={() => {
+                    setEmailInput(info.email);
+                    setEditingEmail(true);
+                    window.requestAnimationFrame(() => emailRef.current?.focus());
+                  }}
+                >
+                  Change email
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className={'activation-box activation-box-warn' + (promptMissing ? ' activation-box-pulse' : '')} role="status">
+              <span className="activation-icon"><AlertCircle size={18} /></span>
+              <div className="activation-copy">
+                <div className="activation-head">
+                  <strong>Add email first</strong>
+                  <span className="status status-review">Email not added</span>
+                </div>
+                <p>No email address is added for this student yet. Add a student email address first to send their activation code.</p>
+              </div>
+              {!editingEmail && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  icon={<Mail size={13} />}
+                  onClick={() => {
+                    setEditingEmail(true);
+                    window.requestAnimationFrame(() => emailRef.current?.focus());
+                  }}
+                >
+                  Add email
+                </Button>
+              )}
+            </div>
+          )}
+
+          {editingEmail && (
+            <form className="activation-email-form" onSubmit={handleSaveEmail}>
+              <label htmlFor={`act-email-${eid}`}>
+                {info.has_email ? 'Update student email address' : 'Student email address'}
+              </label>
+              <div className="activation-email-row">
+                <input
+                  ref={emailRef}
+                  id={`act-email-${eid}`}
+                  type="email"
+                  required
+                  value={emailInput}
+                  onChange={(e) => setEmailInput(e.target.value)}
+                  placeholder="student@example.edu"
+                />
+                <Button type="submit" size="sm" disabled={busy}>
+                  {busy ? 'Saving…' : 'Save email'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditingEmail(false);
+                    setEmailInput(info.email);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {!info.configured && (
+            <p className="activation-note" role="status">
+              Outgoing mail is not configured yet. Queued activation codes will be delivered automatically once SMTP settings are active.
+            </p>
+          )}
+
+          <div className="activation-actions">
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy}
+              icon={<Send size={14} />}
+              onClick={() => void handleSendCode()}
+            >
+              {busy && !editingEmail
+                ? 'Sending…'
+                : canResend
+                ? 'Resend activation code'
+                : 'Send activation code'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {error && <p role="alert">{error}</p>}
+      {confirmation}
+    </details>
+  );
+}
+
 export function IssueCode({eid,expanded}:{eid?:number;expanded?:boolean}){
   const [code,set]=useState('');
   const [error,fail]=useState('');
   const {ask,confirmation}=useConfirmation();
+  if (eid !== undefined) {
+    return <StudentActivation key={eid} eid={eid} expanded={expanded} />;
+  }
   return <details open={expanded} className="workflow">
-    <summary>{eid?'Student activation':'Issue an account reset'}</summary>
+    <summary>Issue an account reset</summary>
     <p>Verify the recipient’s identity first. Give the code to them privately. It expires after 30 minutes.</p>
     <form onSubmit={async e=>{
       e.preventDefault();
       const email=new FormData(e.currentTarget).get('email');
       if(!await ask({title:'Issue a one-time code?',description:'This replaces any outstanding code and cancels queued email delivery. Share it only with the verified account owner.',action:'Issue code',tone:'send'}))return;
-      try{set(await post<string>('/accounts/issue',{enrolment_id:eid,email}));fail('');}
+      try{set(await post<string>('/accounts/issue',{email}));fail('');}
       catch(err){set('');fail(errorText(err));}
     }}>
-      {!eid && <input type="email" name="email" required placeholder="Student or institution login email"/>}
-      <Button size="sm" type="submit">{eid?'Get activation code':'Get reset code'}</Button>
+      <input type="email" name="email" required placeholder="Student or institution login email"/>
+      <Button size="sm" type="submit">Get reset code</Button>
     </form>
     {code && <IssuedCode key={code} code={code} hide={()=>set('')}/>}
     {error && <p role="alert">{error}</p>}{confirmation}
@@ -208,7 +489,7 @@ export function Progression({courses}:{courses:IntakeSummary[]}){
   const {ask,confirmation}=useConfirmation();
   return <details ref={panel} className="vs-card workflow">
     <summary>Semester progression</summary>
-    <p>Save a course calendar for graduation checks. Leave automation off to review and promote selected students, or enable it for scheduled advancement.</p>
+    <p>Save a course calendar for graduation checks. Enable automation for scheduled advancement or leave it off for batch promotion. Set required subjects in Bulk upload → Semester results to require passing grades before promotion.</p>
     <Dropdown aria-label="Course for progression" disabled={saving} value={cid} onChange={e=>set(+e.target.value)}>
       <option value={0}>Choose a course</option>{courses.map(c=><option key={c.course_id} value={c.course_id}>{c.course_name} · {c.branch} · {c.academic_year}</option>)}
     </Dropdown>

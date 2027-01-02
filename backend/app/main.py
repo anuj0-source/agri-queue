@@ -7,12 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine, prepare_indexes, upgrade_progress
+from app.core.database import Base, SessionLocal, engine, prepare_indexes, upgrade_progress, upgrade_marks
 from app.core.responses import error_response, ok_response
 from app.models import *  # noqa: F401, F403 - register models
 from app.routers import analytics, auth, enrolments, institutions, intelligence, validation, wallet
 from app.seed import seed_initial_data
-from app.routers import activity, accounts, workflows, academic
+from app.routers import activity, accounts, workflows, academic, results
 from app.core.vault import protect_existing
 from app.services.admissions import initialize_existing_alerts
 
@@ -24,6 +24,7 @@ async def lifespan(_app: FastAPI):
     settings.validate_deployment()
     Base.metadata.create_all(bind=engine)
     upgrade_progress(engine)
+    upgrade_marks(engine)
     prepare_indexes(engine)
     protect_existing(engine)
     db = SessionLocal()
@@ -83,6 +84,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["WWW-Authenticate"],
 )
 
 
@@ -90,6 +92,7 @@ app.add_middleware(
 async def http_exception_handler(_request: Request, exc: HTTPException):
     return JSONResponse(
         status_code=exc.status_code,
+        headers=exc.headers,
         content=error_response(code=f"HTTP_{exc.status_code}", message=str(exc.detail)),
     )
 
@@ -132,6 +135,7 @@ def health_check():
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(accounts.router, prefix="/api/v1")
 app.include_router(academic.router, prefix="/api/v1")
+app.include_router(results.router, prefix="/api/v1")
 app.include_router(workflows.router, prefix="/api/v1")
 app.include_router(activity.router, prefix="/api/v1")
 app.include_router(institutions.router, prefix="/api/v1")

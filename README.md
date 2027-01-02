@@ -2,6 +2,14 @@
 
 APAAR-linked admissions, intake monitoring and academic history for AICTE, institutions and students.
 
+## JWT authentication
+
+`POST /api/v1/auth/login` accepts email, password and an OTP when enabled. Send the returned `data.access_token` as `Authorization: Bearer <token>` on protected requests, including `GET /api/v1/auth/me`. The browser keeps it in session storage. The lifetime is `data.expires_in` seconds, eight hours by default (`VIDYA_SETU_ACCESS_TOKEN_EXPIRE_MINUTES`). Sign in again after expiry or when upgrading from the previous token format.
+
+`POST /api/v1/auth/logout` with the same header revokes that login immediately. Other independent logins remain valid. Closing a tab alone does not revoke a token. The API checks the session, account version, role and institution on each authenticated request. Startup creates the login_sessions table.
+
+Set `VIDYA_SETU_JWT_SIGNING_KEY` in the backend environment to a dedicated random secret shared by all API workers. Generate one with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep it out of Git. Rotating this key signs everyone out. Leave the existing data and identity keys unchanged. Without a JWT key, development generates a temporary key per process and production falls back to the configured secret key.
+
 ## Roles
 
 - **AICTE** registers institutions and their administrators, suspends or reactivates access, archives institutions, and monitors admissions and alerts. AICTE cannot submit or edit student enrolments.
@@ -19,7 +27,7 @@ APAAR-linked admissions, intake monitoring and academic history for AICTE, insti
 ## Reviewing admissions and results
 
 - **Institution → Bulk upload** accepts CSV and XLSX. Preview runs the importer in a rolled-back transaction. Expand rows to correct them, or skip unwanted rows. A blank replacement APAAR field keeps the original value. Recheck changes and confirm. Errors and reconciliation conflicts block the import. Warnings remain visible for review. API clients may post the same file to `/api/v1/enrolments/bulk-upload` with multipart `mode=preview` or `mode=confirm` and a JSON `changes` field such as `{"2":{"branch":"Computing"},"3":null}`. Numbers count nonblank data rows starting at 2. Omitting mode keeps the direct import API.
-- **Courses & intake → Graduation credit requirements** sets a cohort minimum. Under **Students → History → Credits**, add or edit one result per subject code. The latest saved grade replaces an earlier result for that subject. Semester GPA and CGPA weight points by attempted credits, including failures. Grades below 4 out of 10 earn no credit and block graduation. Existing registrar checks still apply. Students see results in academic history.
+- **Courses & intake → Graduation credit requirements** sets a cohort minimum. Under **Students → History → Credits**, add or edit one result per subject code. The latest published grade replaces the earlier result for that subject. Semester GPA and CGPA weight points by attempted credits, including failures. Grades below 4 out of 10 earn no credit and block graduation. Existing registrar checks still apply. Students see results in academic history.
 - **Transfers** begins with student consent. The destination must be another approved institution offering the same programme name, degree level and academic year. Branches may differ. To demonstrate with the seeded student, first add a B.Tech UG course for 2026-27 at the second approved institution. The source releases the record, then the destination reviews the subjects and assigns a unique local student ID. Only acceptance changes seats. Semester, seat classification and results carry over. Transferred results are read-only. Missing capacity, unresolved holds and failing results block acceptance. Students can cancel before acceptance. AICTE can monitor requests.
 - **AICTE → Analytics → India & outlook** shows an interactive geographic map using [Vardhan Maps](https://github.com/Vardhan-Systems/vardhan-maps) boundary data derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The adapted SVG path data in `frontend/src/components/indiaPaths.json` is licensed under ODbL 1.0 for illustrative use. See `frontend/public/map-attribution.md` for source notes and boundary limitations. Select a region to filter institutions. Review priority adds 20 per excess course (maximum 40), 15 per active overlap flag (maximum 35) and 10 per open case (maximum 25). This is a review aid with no automatic penalties. A least-squares trend estimates next-year admissions using up to five observed cohorts, requiring at least three. Removed, pending and incoming transfer admissions are excluded. Forecasts depend on cohort completeness.
 
@@ -91,6 +99,12 @@ npm run build
 - **JSMT Jaipur (PGDM):** `admin@jsmt.edu.in` / `Inst@2026`
 - **Student Wallet (Aarav Sharma):** `aarav.sharma@student.vidyasetu.in` / `Student@2026`
 
+## Institution activation by email
+
+In **AICTE → Institutions → Add institution**, enter the official institution email. This is also the administrator’s sign-in address. Registration accepts `contact_email` and optional `admin_name`. The previous `admin_email` and `admin_password` fields are no longer accepted. Existing accounts keep their credentials.
+
+Approval queues a private invitation through the same SMTP service described below. Select **Institution → Activate institution account** on the sign-in page, enter that email and the single-use code within 30 minutes of issue, then set a password and save the recovery code. If the code expires, AICTE can use **Institutions → Resend code** on the pending account. Resending or suspending the institution invalidates the previous code. AICTE receives an alert after three failed delivery attempts.
+
 ## Student activation by email
 
 Set the following in `backend/.env` when running from the backend directory, or the root `.env` for Docker Compose. Use the sending account and app password supplied by your mail provider. Keep secrets out of version control. Restart the backend or recreate its container after configuration.
@@ -135,3 +149,33 @@ docker compose -p vidya-prod -f docker-compose.yml -f compose.production.yml exe
 The profile keeps the API internal and serves the frontend on loopback port 5173. Terminate HTTPS at a trusted reverse proxy and forward the event stream without buffering. Verify /api/v1/ready, session expiry, SMTP delivery, access boundaries, backup restoration and rollback on staging before allowing admissions. Check disk space and schedule index creation for a maintenance window on an existing database. The application rate limiter is per process. Apply shared request limits at the ingress when scaling out.
 
 From backend, run `python -m tests.concurrency_check --students 100000 --workers 12 --requests 120` for an isolated read benchmark. Measure mixed uploads, concurrent writes and streaming clients on target infrastructure separately.
+
+## Institution semester results
+
+In **Bulk upload → Semester results**, select one course cohort and semester. Choose a combined PDF, XLSX, XLS or UTF-8 CSV, then **Extract results**. The Excel template is optional. Extraction is a draft and does not modify any grades.
+
+- Check student identifiers, subject codes, marks, credit weights and grade points against the source. Page or sheet references accompany each row. Roster matches fill a missing name or ID only when unique. English OCR and local AI can omit or misread values, including entire subjects. Check warnings and the student count before importing.
+- Edit missing cells, add omitted subjects or remove unrelated rows. For repeated subject codes, the fill button copies a unique title, credit value and maximum mark into blanks. Grade points must follow institutional policy. CGPA is optional and checked against the cumulative ledger. SGPA and CGPA are credit-weighted.
+- Choose **Preview results**, then **Save draft**. Open **Review batch** to compare corrections with the published marks. Approve the draft and review it again to publish. An institution administrator can perform both actions. Review and publication are recorded separately. Discard incorrect drafts and submit a corrected file. Existing grades remain visible until publication. Unchanged results are skipped. Source files are processed on the backend, with no original file saved by the importer.
+- Limits per extraction are 20 MB, 150 PDF pages, 10,000 subject rows, 40 MB expanded XLSX. Split dense or slow documents into smaller parts. Use visible sheets and export calculated values. Handwriting, protected PDFs and arbitrary layouts are not guaranteed.
+
+### Grading, progression and reports
+
+- Open **Grading and promotion** in Semester results. Enter comma-separated mandatory subject codes, unique across semesters. Saving the first rule enables result-based progression for the whole course cohort. Configure every semester, including earlier ones for existing students. For each term, supply points manually or define minimum percentage thresholds including zero. The highest applicable threshold wins. Blank points are calculated and conflicting supplied points are flagged. Set the scale before publishing.
+- Results below four points appear as academic backlogs. Publish a passing correction using the same student ID, subject code and semester to clear a result backlog. Separate manual holds still require registrar action. Individual changes on courses with rules or result batches go through draft review. Legacy courses without either retain direct single-entry grading and calendar promotion.
+- Set the final semester, schedule and minimum credits in **Courses & intake**. Required subject checks apply to scheduled and batch promotion and graduation. Scheduled advancement is rechecked after publication. Graduation eligibility is recalculated in Academic history and the registrar confirms completion before issuing the certificate.
+- **Academic history → Credits** provides semester marksheets and a cumulative transcript for each enrolment. **Institution → Reports** and **AICTE → Analytics → Academic performance** show published semester averages and subject failure rates.
+
+### Local reader setup
+
+Install the backend requirements. For scanned PDF pages, install Tesseract English data into the backend Python environment. From the backend directory in PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Force .venv/tessdata
+Invoke-WebRequest https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata -OutFile .venv/tessdata/eng.traineddata
+Get-FileHash .venv/tessdata/eng.traineddata
+```
+
+Expected SHA256 is `7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2`. Set `VIDYA_SETU_OCR_DATA` to override the trained data directory.
+
+Recognized tables are parsed directly. For other layouts, run Ollama on the backend host at `127.0.0.1:11434` and install the local model with `ollama pull qwen2.5:3b`. Set `VIDYA_SETU_RESULT_MODEL` to another installed local model supporting structured output, or leave the setting explicitly empty to disable inference. Use only locally hosted models. The local model receives the relevant document text, including student identifiers. Unrecognized sections are flagged if inference is unavailable.

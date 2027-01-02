@@ -14,7 +14,7 @@ def ledger(db,e):
     rows = db.scalars(select(CreditEntry).where(CreditEntry.enrolment_id==e.id)
                       .order_by(CreditEntry.semester,CreditEntry.code)).all()
     return dict(**aggregate(rows),required=target.required if target else None,
-        terms=[dict(semester=t,**aggregate([x for x in rows if x.semester==t]))
+        terms=[dict(semester=t,cumulative=aggregate([x for x in rows if x.semester<=t])["gpa"],**aggregate([x for x in rows if x.semester==t]))
                for t in sorted({x.semester for x in rows})],
         entries=[dict(id=r.id,semester=r.semester,title=r.title,code=r.code,
-                      points=r.points,credits=r.credits,transferred=r.transferred) for r in rows])
+                      marks=r.marks,max_marks=r.max_marks,points=r.points,credits=r.credits,transferred=r.transferred) for r in rows])

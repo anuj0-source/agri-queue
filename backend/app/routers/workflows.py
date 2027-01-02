@@ -398,7 +398,7 @@ def candidates(cid:int, user:User=Depends(registrar), db:Session=Depends(get_db)
                        Enrolment.enrolment_status=="ACTIVE").order_by(Enrolment.submitted_name))
     today = local_date()
     return ok_response([dict(id=e.id,name=e.submitted_name,roll=e.institution_student_id,
-                       semester=e.current_semester,block=promotion_block(e,plan,today)) for e in rows])
+                       semester=e.current_semester,block=promotion_block(db,e,plan,today)) for e in rows])
 
 
 @router.post("/promotions/{cid}")
@@ -407,7 +407,7 @@ def promote(cid:int, data:Promotion, user:User=Depends(registrar),db:Session=Dep
     rows = db.scalars(select(Enrolment).where(Enrolment.course_id==cid,Enrolment.institution_id==user.institution_id,
                       Enrolment.id.in_(data.ids)).order_by(Enrolment.id).with_for_update()).all()
     today = local_date()
-    if len(rows)!=len(data.ids) or any(e.current_semester!=data.semester or promotion_block(e,plan,today) for e in rows):
+    if len(rows)!=len(data.ids) or any(e.current_semester!=data.semester or promotion_block(db,e,plan,today) for e in rows):
         raise HTTPException(409,"The selected records are no longer eligible. Refresh the review.")
     for e in rows:
         e.current_semester += 1

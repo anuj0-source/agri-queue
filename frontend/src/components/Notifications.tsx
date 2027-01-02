@@ -1,9 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import './Notifications.css';
-import { DeskPrint } from './PageHeading';
+import { GoldenBell } from './MastArt';
+import { InboxArt } from './InboxArt';
 import { useConfirmation } from './useConfirmation';
-import { Bell, Trash2, Building2, CheckCheck, ChevronDown, FilePenLine, GraduationCap, TriangleAlert, UserMinus, Users, X } from 'lucide-react';
-import { apiRequest, getStoredToken } from '../api/client';
+import { ArrowUpRight, Bell, Trash2, Building2, CheckCheck, ChevronDown, FilePenLine, GraduationCap, TriangleAlert, UserMinus, Users, X } from 'lucide-react';
+import { apiRequest, expireSession, getStoredToken } from '../api/client';
 
 type Notice = { target?:string; id: number; message: string; created_at: string; seen: boolean; kind: string };
 
@@ -58,19 +59,19 @@ function NoticeItem({ group,open }: {group: Notice[];open:(item:Notice)=>void}) 
         <p>{intake[2]} <span className="notice-year">({intake[3]})</span></p>
         <div className="notice-stats"><b>{intake[5]} enrolled</b><span>{intake[6]} regular + {intake[7]} additional {intake[7] === '1' ? 'seat' : 'seats'}</span></div>
       </> : <p>{item.message}</p>}
-      <button className="notice-link" onClick={()=>open(item)}>Open {item.message.startsWith('Case #')?'case':'details'} →</button>
       <div className="notice-meta">
+        <button className="notice-link" onClick={()=>open(item)}>Open {item.message.startsWith('Case #')?'case':'details'} <ArrowUpRight size={14}/></button>
         {timestamp(item.created_at)}
+      </div>
         {earlier.length > 0 && <details>
           <summary>{earlier.length} earlier {earlier.length === 1 ? 'alert' : 'alerts'} <ChevronDown size={13}/></summary>
           {earlier.map(n => <div key={n.id}>{timestamp(n.created_at)}</div>)}
         </details>}
-      </div>
     </div>
   </li>;
 }
 
-export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:string,focus?:number,target?:string)=>void;refresh: () => void; logout: () => void }) {
+export function Notifications({ refresh, role,go }: { role:string;go:(id:string,focus?:number,target?:string)=>void;refresh: () => void }) {
   const [more,setMore]=useState(false);
   const [unread,setUnread]=useState(0);
   const [paging,setPaging]=useState(false);
@@ -109,7 +110,6 @@ export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:
   }, [open, clearing]);
 
   const update = useEffectEvent(refresh);
-  const signOut = useEffectEvent(logout);
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
@@ -117,10 +117,12 @@ export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:
     let timer: number;
     async function listen() {
       try {
+        const token = getStoredToken();
+        if (!token || signal.aborted) return;
         const res = await fetch('/api/v1/notifications/stream', {
-          headers: { Authorization: 'Bearer ' + getStoredToken() }, signal,
+          headers: { Authorization: 'Bearer ' + token }, signal,
         });
-        if ([401, 403].includes(res.status)) return signOut();
+        if ([401, 403].includes(res.status)) return expireSession(token);
         if (!res.ok || !res.body) throw new Error();
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
@@ -133,7 +135,7 @@ export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:
           for (const frame of frames) {
             if (!frame.startsWith('data: ')) continue;
             const next = frame.slice(6);
-            if (next === 'signed-out') return signOut();
+            if (next === 'signed-out') return expireSession(token);
             const started = revision.current;
             const inbox = await apiRequest<Notice[]>('/notifications', { signal });
             if (signal.aborted) return;
@@ -231,27 +233,32 @@ export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:
   const groups = new Map<string, Notice[]>();
   for (const row of rows) {
     if (onlyUnread && row.seen) continue;
-    const key = row.kind === 'INTAKE' ? row.message : String(row.id);
+    const key = row.kind === 'INTAKE' ? 'intake:'+row.message : String(row.id);
     const group = groups.get(key);
     if (group) group.push(row);
     else groups.set(key, [row]);
   }
   return <div className="notice-root" ref={root}>
     {confirmation}
-    <button ref={trigger} aria-label="Notifications" aria-expanded={open} className="notice-trigger"
+    <button ref={trigger} aria-label="Notifications" aria-description={unread?unread+' unread':undefined} aria-expanded={open} className="notice-trigger"
       onClick={() => { setOnlyUnread(false); setOpen(!open); }}>
-      <Bell size={18} />
+      <GoldenBell/>
       {unread > 0 && <span>{unread}</span>}
     </button>
     {open && <section className="notice-panel" aria-label="Notification inbox">
       <header>
-        <h2>Notifications</h2>
-        <span className="notice-connection" data-live={live}>{live ? 'Live' : 'Connecting…'}</span>
+        <div>
+          <h2>Notifications</h2>
+          <span className="notice-connection" data-live={live} role="status">{live ? 'Live' : 'Connecting…'}</span>
+        </div>
+        <InboxArt/>
         <button ref={closeButton} aria-label="Close notifications" onClick={dismiss}><X size={18}/></button>
       </header>
       <div className="notice-tools">
-        <button aria-pressed={!onlyUnread} onClick={()=>setOnlyUnread(false)}>All</button>
-        <button aria-pressed={onlyUnread} onClick={()=>setOnlyUnread(true)}>Unread <span>{unread}</span></button>
+        <div className="notice-switch" role="group" aria-label="Filter notifications">
+          <button aria-pressed={!onlyUnread} onClick={()=>setOnlyUnread(false)}>All</button>
+          <button aria-pressed={onlyUnread} onClick={()=>setOnlyUnread(true)}>Unread <span>{unread}</span></button>
+        </div>
         {unread > 0 && <button className="notice-read" disabled={saving || clearing || paging} onClick={markRead}>
           <CheckCheck size={15}/>{saving ? 'Saving…' : 'Mark all read'}
         </button>}
@@ -260,7 +267,7 @@ export function Notifications({ refresh, logout,role,go }: { role:string;go:(id:
       {groups.size ? <ul key={String(onlyUnread)}>
         {Array.from(groups.values(), group => <NoticeItem key={group[0].id} group={group} open={navigate}/>)}
       </ul> : <div className="notice-empty">
-        <DeskPrint subject="mail" />
+        <InboxArt quiet/>
         <strong role="status">{onlyUnread ? unread ? 'Older unread notifications' : 'No unread notifications' : live ? 'Your inbox is clear' : 'Connecting…'}</strong>
         {onlyUnread && unread ? 'Load earlier notifications to see unread items.' : 'New updates will appear here.'}
       </div>}

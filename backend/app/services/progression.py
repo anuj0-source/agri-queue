@@ -1,4 +1,5 @@
 """Shared calendar and eligibility rules for admissions and registrar review."""
+from app.services.grading import result_block
 from calendar import monthrange
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
@@ -21,7 +22,7 @@ def hold(e):
     return bool(e.progress and (e.progress.mode != "REGULAR" or e.progress.backlogs))
 
 
-def promotion_block(e, plan, today):
+def promotion_block(db, e, plan, today):
     if e.enrolment_status != "ACTIVE" or e.admission_date > today:
         return "Inactive or not yet admitted"
     if e.validation_status == "REVIEW_REQUIRED":
@@ -30,7 +31,7 @@ def promotion_block(e, plan, today):
         return "Academic hold"
     if e.current_semester >= plan.maximum:
         return "Final semester"
-    return None
+    return result_block(db, e, e.current_semester)
 
 
 def graduation_block(db,e):
@@ -44,8 +45,9 @@ def graduation_block(db,e):
         return "Clear all subjects and resume progression first."
     from app.services.credits import ledger
     grades = ledger(db,e)
-    if grades["attempted"] > grades["earned"]:
-        return "Resolve failing subject grades before graduation."
+    block = result_block(db, e, e.current_semester)
+    if block:
+        return block
     if grades["required"] and grades["earned"] < grades["required"]:
         return f"Earned {grades['earned']:g} of {grades['required']:g} required credits."
     if e.current_semester != plan.maximum:

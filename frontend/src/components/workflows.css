@@ -21,9 +21,6 @@
 .notice-link { color:var(--pine); font-size:12px; font-weight:600; margin-top:6px; }
 .notice-more {padding:10px; width:100%; color:var(--pine); font-weight:600;}
 
-.workflow form.invitation-form {display:flex;align-items:center;gap:8px;flex:1 1 340px;min-width:0;margin:0}
-.workflow .invitation-form input[type=email] {margin:0;min-width:0}
-
 .promotion-review {border-top:1px solid var(--hair);padding-top:18px}
 .promotion-review>*+* {margin-top:14px}
 .promotion-rows {max-height:340px;overflow:auto;border:1px solid var(--hair);border-radius:10px}
@@ -37,3 +34,127 @@
 .subject-history .thread-entry {margin-top:10px}
 .subject-history .thread-entry form {display:flex;align-items:end;flex-wrap:wrap}
 .subject-history form label {width:auto;min-width:0}
+
+/* Student activation email card */
+.activation-loading {font-size:13px;color:var(--muted)}
+.activation-panel {display:grid;gap:14px;margin-top:14px}
+.activation-box {
+  display:flex;
+  align-items:center;
+  gap:13px;
+  padding:14px 16px;
+  border-radius:12px;
+  background:#f4f8f5;
+  border:1px solid #d6e4dc;
+}
+.activation-box-good {
+  background:#eef7f2;
+  border-color:#c9e2d4;
+}
+.activation-box-warn {
+  background:#fdf6e9;
+  border-color:#edd8b3;
+}
+.activation-box-pulse {
+  border-color:#d5963e;
+  box-shadow:0 0 0 3px rgba(217, 119, 6, 0.14);
+}
+.activation-icon {
+  width:38px;
+  height:38px;
+  flex:none;
+  display:grid;
+  place-items:center;
+  border-radius:10px;
+  background:#e2f0e9;
+  color:var(--pine);
+}
+.activation-box-good .activation-icon {
+  background:#dcf0e5;
+  color:#1c6c4d;
+}
+.activation-box-warn .activation-icon {
+  background:#fae8c7;
+  color:#905909;
+}
+.activation-copy {
+  flex:1;
+  min-width:0;
+}
+.activation-copy p {
+  margin:4px 0 0;
+  font-size:13px;
+  line-height:1.5;
+  color:#4f645c;
+}
+.activation-head {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.activation-head strong {
+  font-size:14px;
+  font-weight:650;
+  color:var(--ink);
+}
+.activation-eyebrow {
+  font-size:11px;
+  font-weight:650;
+  letter-spacing:0.07em;
+  text-transform:uppercase;
+  color:#597066;
+}
+.activation-address {
+  display:block;
+  margin-top:3px;
+  font-size:14.5px;
+  font-weight:650;
+  color:#123e34;
+  overflow-wrap:anywhere;
+}
+.workflow form.activation-email-form {
+  display:block;
+  max-width:100%;
+  margin:0;
+  padding:13px 15px;
+  border-radius:11px;
+  background:#fafaf6;
+  border:1px solid var(--hair);
+}
+.activation-email-form label {
+  font-size:12.5px;
+  font-weight:600;
+  color:#2c423b;
+  margin-bottom:7px;
+}
+.activation-email-row {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.workflow .activation-email-row input[type=email] {
+  flex:1 1 230px;
+  margin:0;
+  min-height:36px;
+  padding:7px 11px;
+}
+.activation-note {
+  margin:0;
+  padding:10px 13px;
+  border-radius:9px;
+  background:#fdf5e6;
+  border:1px solid #eedab6;
+  font-size:12.5px;
+  color:#825318 !important;
+}
+.activation-actions {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px;
+}
+@media (max-width: 540px) {
+  .activation-box { align-items:flex-start; flex-wrap:wrap; }
+}

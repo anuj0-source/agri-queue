@@ -33,3 +33,11 @@ class User(Base):
     )
 
     institution = relationship("Institution", back_populates="administrators")
+
+
+class LoginSession(Base):
+    """One revocable session per sign-in. No bearer token is stored."""
+    __tablename__ = "login_sessions"
+    jti: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires: Mapped[int] = mapped_column(index=True)

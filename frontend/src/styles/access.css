@@ -1,18 +1,56 @@
-.access {min-height:100svh;display:grid;grid-template-columns: 51% 49%;background:white}
-.cover {position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(#faf4e6,#f1eedc 54%,#dde9df);padding:clamp(38px,5vw,95px) 11%;display:flex;flex-direction:column;justify-content:flex-start}
-.cover-title {margin-top:clamp(40px,7vh,100px)}
-.eyebrow {font-size:12px;letter-spacing:.145em;font-weight:700;color:#326357;text-transform:uppercase}
-.cover h1 {font:500 clamp(40px,min(4.6vw,7.4vh),86px)/1.045 var(--font-serif);letter-spacing:-.054em;margin-top:20px;color:#113f34}
-.campus {width:100%;position:absolute;bottom:-1px;left:0;z-index:-1;max-height:none}
-.sign-in {display:flex;justify-content:center;align-items:center;padding:75px 8%;position:relative}
+.access {min-height:100svh;display:grid;grid-template-columns:51% 49%;background:white}
+.cover {
+  display:flex;flex-direction:column;isolation:isolate;position:relative;overflow:hidden;
+  background:radial-gradient(#307e6612 1px,transparent 1.3px) 0 0/17px 17px,
+    linear-gradient(156deg,#fff9e9 10%,#eef7e6 47%,#bce6da);
+  border-right:1px solid #d7e4d9;
+}
+.cover .wordmark {margin:clamp(28px,5vh,70px) 10% 0}
+.cover-title {margin:clamp(32px,8vh,115px) 10% 0}
+.cover .eyebrow {display:flex;align-items:center;gap:10px;font-size:12px;letter-spacing:.11em;font-weight:700;color:#326357;text-transform:uppercase}
+.cover .eyebrow::before {content:'';width:28px;height:2px;background:#bd7938}
+.cover h1 {font:500 clamp(38px,min(4.65vw,8vh),86px)/1.045 var(--font-serif);letter-spacing:-.054em;margin-top:18px;color:#113f34}
+.cover em {position:relative;display:inline-block;color:#337564;font-weight:450}
+.cover em svg {position:absolute;width:88%;left:14%;bottom:-.19em}
+.campus-poster {flex:1;position:relative;min-height:26vw;z-index:-1}
+.campus-poster::before {content:'';position:absolute;inset:58% -14% -24%;background:#9dd0b3;border-radius:50% 75% 0 0;transform:rotate(-7deg);z-index:-2}
+.campus-poster::after {content:'';position:absolute;inset:73% -12% -30%;background:#70b598;border-radius:50% 65% 0 0;transform:rotate(6deg);z-index:-2}
+.cover .campus-scene {width:100%;max-width:none;bottom:0}
+.cover .scene-control {top:auto;bottom:16px;right:16px}
+.paper-flight {position:absolute;width:32%;top:-9%;right:6%;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  .campus-scene:not(.still)~.paper-flight g {animation:access-glide 5s ease-in-out infinite alternate}
+  .roles button:hover .metric-art {animation:campus-hop .5s ease-out}
+  .sign-in .submit svg,.activate-link svg {transition:transform .2s}
+  .sign-in button:is(.submit,.activate-link):hover svg {transform:translateX(4px)}
+}
+@keyframes access-glide {to{transform:translate(-8px,8px)}}
+
+.sign-in {display:flex;justify-content:center;align-items:center;padding:48px 8% 65px;position:relative}
+.sign-in form {max-width:420px;width:100%;min-width:0;font-size:14px}
+.sign-in h2 {font:500 clamp(34px,3.4vw,46px)/1.14 var(--font-serif);letter-spacing:-.045em;color:#163f34}
+.sign-in h2+p {font-size:15px;color:var(--muted);margin-top:6px}
 .sign-in form>button:last-child {display:block;margin:18px auto 0}
-.sign-in form {max-width:405px;width:100%;font-size:14px}
-.sign-in h2 {font-size:36px;font-weight:650;letter-spacing:-1.5px;line-height:1.22}
-.sign-in h2+p {font-size:15px;color:var(--muted);margin-top:8px}
-.roles {display:flex;gap:4px;padding:4px;border-radius:10px;background:#f1f4f2;margin:32px 0}
-.roles button {flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 6px;border:1px solid transparent;border-radius:7px;font-weight:550;color:#576960}
-.roles [aria-pressed=true] {background:#fff;color:var(--pine);border-color:#dce4de;box-shadow:0 2px 3px #173e3510}
-.roles button:hover {color:var(--pine)}
+.sign-in form>.activate-link:last-child {display:flex;align-items:center;gap:7px;font-weight:600;color:var(--pine)}
+.sign-in label input {margin-block:8px 16px}
+.sign-in p+label {margin-top:22px}
+.roles {display:flex;gap:12px;margin:24px 0}
+.roles button {
+  --tint:#e5f1eb;flex:1;display:flex;position:relative;flex-direction:column;align-items:center;gap:5px;
+  padding:12px 3px 10px;border:1px solid #d8e2db;border-radius:14px;font-weight:600;color:#415d56;
+}
+.roles .metric-art {width:52px}
+.roles button:last-child {--tint:#ffe7dc}
+.roles button:hover {border-color:#70a799}
+.roles [aria-pressed=true] {background:#eff8f3;color:var(--pine);border-color:var(--pine);box-shadow:inset 0 0 0 .6px var(--pine),0 2px var(--pine)}
+.role-check {position:absolute;top:7px;right:7px;background:var(--pine);color:white;border-radius:50%;padding:2px;stroke-width:3}
+.access-field {position:relative}
+.access-field>svg {position:absolute;top:50%;left:14px;transform:translateY(-50%);pointer-events:none;color:#678078}
+.sign-in .access-field input {padding-left:42px;border-radius:10px}
+.sign-in .submit {box-shadow:0 3px #083f35}
+.sign-in .submit:active {box-shadow:none;transform:translateY(2px)}
+.sign-in .demo-note {background:#faf7ed;padding:9px;border-radius:8px;font-size:12px;color:#71502d}
+.sign-in .demo-note span {color:#775021;border-color:#dcc7a5}
 .sign-in label {display:block;font-weight:600;margin-bottom:8px}
 .sign-in input {font-size:15px;width:100%;height:49px;padding:10px 14px;border-radius:8px;border:1px solid #cdd7d1;color:#19372e}
 .sign-in input:focus {outline:none;border-color:#238775;box-shadow:0 0 0 3px #eaf4ef}
@@ -22,58 +60,52 @@
 .password-input {position:relative}
 .password-input input {padding-right:46px}
 .password-input button {position:absolute;right:0;top:0;height:100%;padding:0 15px;color:var(--muted)}
-.sign-in .submit {display:flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:14px;border-radius:8px;color:white;font-size:15px;font-weight:600;background:var(--pine);margin-top:28px}
+.sign-in .submit {display:flex;align-items:center;justify-content:center;gap:12px;width:100%;padding:14px;border-radius:8px;color:white;font-size:15px;font-weight:600;background:var(--pine);margin-top:23px}
 .sign-in .submit:hover {background:#093f35}
 .demo-note {display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);margin-top:22px;font-size:13px}
 .demo-note span {border:1px solid #dde4de;color:#54645e;padding:2px 6px;font-size:11px;font-weight:600;border-radius:4px}
-.sign-in small {position:absolute;bottom:30px;color:#708079;font-size:12px}
+.sign-in small {position:absolute;bottom:18px;color:#708079;font-size:12px}
 .sign-in [role=alert],.sign-in .help {padding:12px;background:#fdf1eb;color:#953521;border-radius:6px;margin:12px 0;display:flex;gap:8px;align-items:center}
 .sign-in .help {color:#23443b;background:#f2f7f3}
-@media(min-aspect-ratio: 5/3) and (min-width:851px) {
-  .cover {padding-top:5vh}
-  .cover-title {margin-top:7vh}
-  .cover h1 {font-size:clamp(38px,8vh,85px)}
-  .campus {max-height:none;bottom:-4vw}
-}
-@media(max-width:850px) {
-  .access {display:flex;flex-direction:column}
-  .cover {padding:30px 7%;height:145px}
-  .cover-title{margin-top:12px}.cover h1{display:none}
-  .campus {width:230px;right:-12px;left:auto}
-  .sign-in {padding:42px 6% 85px;flex:1}
-  .sign-in h2 {font-size:30px}
-  .roles {margin:24px 0;font-size:13px}
-  .sign-in small {bottom:22px}
-}
-@media(max-width:520px){.campus{width:168px}.cover{height:112px;padding-top:21px}.eyebrow{font-size:10px}.cover-title{margin-top:4px}.roles button{gap:4px;padding:10px 4px}.sign-in input{font-size:16px}}
-@media(max-width:375px){.campus{width:130px}.roles button svg{display:none}}
-@media(min-width:851px) and (min-aspect-ratio: 2/1) {
- .cover-title {margin-top:4vh}
- .campus {bottom:0;height:54%;width:100%}
-}
-@media(min-width:851px) and (max-width:1080px) {
- .roles button {gap:4px;padding:10px 3px}
- .sign-in {padding-inline:6%}
-}
 
-.cover h1 em {color:#507565; font-weight:450}
-.cover .eyebrow {display:flex;align-items:center;gap:10px;letter-spacing:.095em}
-.cover .eyebrow::before {content:'';width:28px;height:2px;background:#bd7938}
-.sign-in h2 {font:500 clamp(32px,3.4vw,46px)/1.14 var(--font-serif);letter-spacing:-.045em;color:#163f34}
-.sign-in .roles {padding:0;gap:0;background:transparent;border-bottom:1px solid #dce2dc;border-radius:0;margin:24px 0 28px}
-.sign-in .roles button {border:0;border-radius:0;padding:13px 3px;font-size:14px}
-.sign-in .roles button[aria-pressed=true] {box-shadow:inset 0 -2px var(--pine);background:transparent;font-weight:650}
-.sign-in label input {margin-block:8px 16px}
-.sign-in p+label {margin-top:22px}
-.sign-in .submit {border-radius:8px}
-.sign-in .demo-note {background:#faf7ed;padding:11px;border-radius:7px;font-size:12px;color:#71502d}
-.sign-in .demo-note span {color:#775021;border-color:#dcc7a5}
-@media(min-width:851px) {
- .cover .campus {max-height:53%;object-fit:cover;object-position:top}
- .cover {border-right:1px solid #d8dfd2}
+@media(min-width:851px) and (max-height:760px){
+  .sign-in {padding-block:28px 56px}
+  .roles {margin-block:17px}
+  .roles .metric-art {width:43px}
+  .cover-title {margin-top:5vh}
 }
-@media(max-width:520px) {
- .cover .eyebrow::before {display:none}
- .cover .eyebrow {font-size:9px}
- .sign-in .roles button {font-size:13px}
+@media(max-width:850px){
+  .access {display:flex;flex-direction:column}
+  .cover {height:138px;padding:0 6%;justify-content:center;border:0;border-bottom:1px solid #d7e4d9}
+  .cover .wordmark {margin:0}
+  .cover-title {margin:9px 0 0}
+  .cover h1,.paper-flight,.cover .eyebrow::before {display:none}
+  .cover .eyebrow {font-size:10px}
+  .campus-poster {position:absolute;right:0;bottom:0;width:min(49%,255px);min-height:0;height:100%}
+  .cover .scene-control {bottom:4px;right:4px;width:27px;height:27px}
+  .sign-in {padding:30px 6% 65px;flex:1}
+  .roles {margin:18px 0;gap:8px;font-size:13px}
+  .roles .metric-art {width:44px}
+  .sign-in input {font-size:16px}
+  .sign-in small {font-size:11px}
+}
+@media(max-width:520px){
+  .cover {height:106px}
+  .cover .wordmark {font-size:22px;gap:6px}
+  .cover .wordmark svg {width:30px;height:30px}
+  .cover .eyebrow {font-size:9px;letter-spacing:.055em}
+  .role-check {right:4px;top:4px}
+  .sign-in {padding-top:24px}
+  .password-label {margin-top:17px}
+  .sign-in .demo-note {font-size:11px}
+}
+@media(min-width:851px) and (min-aspect-ratio:19/10){
+  .paper-flight {top:-19%;width:28%}
+}
+@media(max-width:520px) and (max-height:740px){
+  .cover {height:90px}
+  .cover .campus-scene {max-width:165px}
+  .sign-in {padding-block:16px 46px}
+  .roles {margin-block:13px}
+  .sign-in small {bottom:12px}
 }

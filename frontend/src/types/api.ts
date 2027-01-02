@@ -21,6 +21,7 @@ export interface UserProfile {
 }
 
 export interface Institution {
+  activation_email?: string | null;
   id: number;
   aicte_code: string;
   aicte_approval_ref: string;

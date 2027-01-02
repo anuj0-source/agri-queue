@@ -17,13 +17,20 @@ class Access(Base):
     last_step: Mapped[int] = mapped_column(default=0)
 
 
-class ActivationMail(Base):
-    __tablename__ = "activation_mail"
+class InvitationJob:
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    enrolment_id: Mapped[int] = mapped_column(ForeignKey("enrolments.id"))
     due: Mapped[int] = mapped_column(default=0, index=True)
     attempts: Mapped[int] = mapped_column(default=0)
     sealed_code: Mapped[str | None]
+
+
+class ActivationMail(InvitationJob, Base):
+    __tablename__ = "activation_mail"
+    enrolment_id: Mapped[int] = mapped_column(ForeignKey("enrolments.id"))
+
+
+class InstitutionInvitation(InvitationJob, Base):
+    __tablename__ = "institution_invitations"
 
 
 class Case(Base):
@@ -151,6 +158,8 @@ class CreditEntry(Base):
     title: Mapped[str]
     credits: Mapped[float]
     points: Mapped[float]
+    marks: Mapped[float | None]
+    max_marks: Mapped[float | None]
     transferred: Mapped[bool] = mapped_column(default=False)
 
 
@@ -158,3 +167,25 @@ class CreditTarget(Base):
     __tablename__ = "course_credit_targets"
     course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"),primary_key=True)
     required: Mapped[float]
+
+
+class SemesterRule(Base):
+    __tablename__ = "semester_rules"
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), primary_key=True)
+    semester: Mapped[int] = mapped_column(primary_key=True)
+    bands: Mapped[str] = mapped_column(Text)
+    subjects: Mapped[str] = mapped_column(Text)
+
+
+class ResultBatch(Base):
+    __tablename__ = "result_batches"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("courses.id"), index=True)
+    semester: Mapped[int]
+    state: Mapped[str]
+    payload: Mapped[str] = mapped_column(Text)
+    count: Mapped[int]
+    author: Mapped[int]
+    approved_by: Mapped[int | None]
+    published_by: Mapped[int | None]
+    created: Mapped[datetime] = mapped_column(default=utc_now)

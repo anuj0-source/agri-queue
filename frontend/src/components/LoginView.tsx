@@ -1,7 +1,8 @@
 import { Redeem } from './Workflows';
 import { useEffect, useState, type FormEvent } from 'react';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Landmark, Building2, GraduationCap } from 'lucide-react';
-import { Campus } from './Campus';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Check, LockKeyhole, Mail } from 'lucide-react';
+import { CampusScene } from './CampusScene';
+import { MetricArt } from './MetricArt';
 import { apiRequest, setStoredToken } from '../api/client';
 import type { UserProfile } from '../types/api';
 import { VidyaSetuLogo } from './BrandLogo';
@@ -79,37 +80,61 @@ export function LoginView({ onLoginSuccess }: LoginViewProps) {
       <VidyaSetuLogo />
       <div className="cover-title">
         <span className="eyebrow">AICTE · Academic portal</span>
-        <h1>Student records<br /><em>&amp; enrolment</em></h1>
+        <h1>Student records<br /><em>&amp; enrolment<svg viewBox="0 0 370 18" aria-hidden="true"><path fill="#edaa4f" d="M2 14Q150 -9 356 8Q377 11 353 13Q188 6 7 18Z"/></svg></em></h1>
       </div>
-      <Campus />
+      <div className="campus-poster">
+        <CampusScene />
+        <svg className="paper-flight" viewBox="0 0 310 150" aria-hidden="true" fill="none">
+          <path d="M5 135C145 158 177 45 118 60S127 176 245 57" stroke="#428574" strokeWidth="2.5" strokeDasharray="6 8" strokeLinecap="round"/>
+          <g stroke="#154d43" strokeWidth="3" strokeLinejoin="round">
+            <path fill="#ffcd71" d="M206 34 298 7 267 84 244 53Z"/>
+            <path fill="#e88743" d="M244 53 235 77 234 48 298 7Z"/>
+            <path fill="#fff2c8" d="M235 77 244 53 253 65Z"/>
+          </g>
+        </svg>
+      </div>
     </section>
     <section className="sign-in">
-      {showForgotInfo?<Redeem forgot={forgot} back={()=>{setShowForgotInfo(false);setError(null);setPassword('');setOtp('');setChallenge(false);}}/>:<form onSubmit={handleSubmit}>
+      {showForgotInfo?<Redeem institution={roleTab === 'INSTITUTION'} forgot={forgot} back={()=>{setShowForgotInfo(false);setError(null);setPassword('');setOtp('');setChallenge(false);}}/>:<form onSubmit={handleSubmit}>
         <h2>Sign in</h2>
-        <p>Select your role and enter your account details.</p>
+        <p>Choose your role to continue.</p>
         <div className="roles" role="group" aria-label="Account type">
           {([
-            ['INSTITUTION', Building2, 'Institution'], ['AICTE', Landmark, 'AICTE'], ['STUDENT', GraduationCap, 'Student'],
-          ] as const).map(([role, Icon, label]) =>
+            ['INSTITUTION', 'Institution'], ['AICTE', 'AICTE'], ['STUDENT', 'Student'],
+          ] as const).map(([role, label]) =>
             <button type="button" key={role} aria-pressed={role === roleTab} onClick={() => selectRoleTab(role)}>
-              <Icon size={17} />{label}
+              {role === 'AICTE' ?
+                <svg className="metric-art" viewBox="0 0 72 64" stroke="#194741" strokeWidth="2.3" strokeLinejoin="round" fill="#fffae7" aria-hidden="true">
+                  <circle cx="36" cy="32" r="29" fill="#f9eacb" stroke="none"/>
+                  <path fill="#ffc36b" d="M8 24 36 6 64 24v3H8Z"/>
+                  <circle cx="36" cy="18" r="4"/>
+                  {[14,27,40,53].map(x=><rect key={x} x={x} y="27" width="6" height="22"/>)}
+                  <path fill="#6cb59f" d="M10 49H62V53H66V57H6V53H10Z"/>
+                </svg> :
+                <MetricArt kind={role === 'STUDENT' ? 'Users' : 'Building2'} utilisation={0}/>}
+              {label}
+              {role === roleTab && <Check className="role-check" size={15} aria-hidden="true"/>}
             </button>)}
         </div>
         {error && <p role="alert"><AlertCircle size={16}/>{error}</p>}
         <label htmlFor="email">Email address</label>
-        <input id="email" type="email" autoComplete="username" required value={email} onChange={event=>setEmail(event.target.value)} />
+        <div className="access-field">
+          <Mail size={17} aria-hidden="true"/>
+          <input id="email" type="email" autoComplete="username" required value={email} onChange={event=>setEmail(event.target.value)} />
+        </div>
         <div className="password-label">
           <label htmlFor="password">Password</label>
           <button type="button" aria-expanded={showForgotInfo} onClick={()=>{setForgot(true);setShowForgotInfo(true)}}>Forgot password?</button>
         </div>
-        <div className="password-input">
+        <div className="password-input access-field">
+          <LockKeyhole size={17} aria-hidden="true"/>
           <input id="password" type={visible?'text':'password'} required autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)} />
           <button type="button" aria-label={visible?'Hide password':'Show password'} onClick={()=>setVisible(!visible)}>{visible?<EyeOff size={18}/>:<Eye size={18}/>}</button>
         </div>
         {challenge && <label>Authenticator code<input inputMode="numeric" autoComplete="one-time-code" value={otp} onChange={e=>setOtp(e.target.value)} required/></label>}
         <button className="submit" disabled={loading}>{loading ? 'Signing in…' : 'Sign In'}<ArrowRight size={18}/></button>
         {demo && <div className="demo-note"><span>Demo</span>{roleTab === 'STUDENT' ? 'Aarav Sharma' : roleTab === 'AICTE' ? 'AICTE administrator' : 'PIET Pune'} credentials prefilled</div>}
-        <button type="button" className="mt-3 text-sm font-semibold text-emerald-800" onClick={()=>{setForgot(false);setShowForgotInfo(true)}}>Activate student account</button>
+        {roleTab !== 'AICTE' && <button type="button" className="activate-link" onClick={()=>{setForgot(false);setShowForgotInfo(true)}}>Activate {roleTab === 'INSTITUTION' ? 'institution' : 'student'} account <ArrowRight size={15}/></button>}
       </form>}
       <small>All India Council for Technical Education</small>
     </section>

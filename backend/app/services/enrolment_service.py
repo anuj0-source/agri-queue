@@ -216,6 +216,7 @@ def create_enrolment_record(
         previous_value=None,
         new_value={
             "masked_apaar": identity.masked_apaar,
+            "current_semester": enrolment.current_semester,
             "institution_id": institution.id,
             "course_id": course.id,
             "enrolment_status": enrolment.enrolment_status,

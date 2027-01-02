@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles
 from app.core.responses import ok_response
-from app.core.security import hash_password
+from app.core.config import get_settings
+from app.core.rate_limit import rate_limit
+from app.models.workflows import Access, InstitutionInvitation
 from app.models.institution import Course, Institution
 from app.models.student import Enrolment
 from app.models.user import User
@@ -110,9 +112,13 @@ def list_institutions(
         else {}
     )
 
+    pending = dict(db.execute(select(User.institution_id, User.email).where(
+        User.institution_id.in_(inst_ids), User.role == "INSTITUTION_ADMIN",
+        User.password_hash == "!pending")).all())
     items = []
     for inst in institutions:
         data = InstitutionOut.model_validate(inst).model_dump()
+        data["activation_email"] = pending.get(inst.id)
         data["course_count"] = int(course_stats.get(inst.id, 0))
         data["active_enrolments"] = int(active_stats.get(inst.id, 0))
         data["total_permitted_intake"] = int(intake_stats.get(inst.id, 0))
@@ -149,25 +155,20 @@ def register_institution(
             detail=f"Institution with AICTE code '{payload.aicte_code}' already exists.",
         ) from exc
 
-    created_admin_email = None
-    if payload.admin_email and payload.admin_password:
-        admin_user = User(
-            email=payload.admin_email.lower().strip(),
-            full_name=(payload.admin_name or f"{inst.name} Administrator").strip(),
-            password_hash=hash_password(payload.admin_password),
-            role="INSTITUTION_ADMIN",
-            institution_id=inst.id,
-        )
-        db.add(admin_user)
-        try:
-            db.flush()
-            created_admin_email = admin_user.email
-        except IntegrityError as exc:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Administrator email '{payload.admin_email}' already exists.",
-            ) from exc
+    admin_user = User(
+        email=inst.contact_email,
+        full_name=(payload.admin_name or "").strip() or f"{inst.name[:180]} Administrator",
+        password_hash="!pending", is_active=False,
+        role="INSTITUTION_ADMIN", institution_id=inst.id,
+    )
+    db.add(admin_user)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "This institution email is already registered.") from exc
+    if inst.approval_status == "APPROVED":
+        db.add(InstitutionInvitation(user_id=admin_user.id))
 
     record_audit_event(
         db,
@@ -183,8 +184,48 @@ def register_institution(
     db.refresh(inst)
 
     out = InstitutionOut.model_validate(inst).model_dump()
-    out["created_admin_email"] = created_admin_email
+    out["created_admin_email"] = admin_user.email
+    out["mail_ready"] = get_settings().mail_ready
     return ok_response(out)
+
+
+def pending_admin(db, institution_id):
+    return db.scalar(select(User).where(User.institution_id == institution_id,
+        User.role == "INSTITUTION_ADMIN", User.password_hash == "!pending").with_for_update())
+
+
+def reset_invitation(db, admin, approved):
+    job = db.get(InstitutionInvitation, admin.id, with_for_update=True)
+    access = db.get(Access, admin.id, with_for_update=True)
+    if access:
+        access.token = None
+        access.expires = 0
+    if not approved:
+        if job:
+            db.delete(job)
+    elif job:
+        job.sealed_code = None
+        job.due = job.attempts = 0
+    else:
+        db.add(InstitutionInvitation(user_id=admin.id))
+
+
+@router.post("/{institution_id}/resend-activation",
+             dependencies=[Depends(rate_limit(12, 60, "institution_invite"))])
+def resend_activation(institution_id: int, actor: User = Depends(require_roles("AICTE_ADMIN")),
+                      db: Session = Depends(get_db)):
+    inst = db.get(Institution, institution_id, with_for_update=True)
+    if not inst or inst.approval_status != "APPROVED":
+        raise HTTPException(409, "Only approved institutions can receive invitations.")
+    admin = pending_admin(db, institution_id)
+    if not admin:
+        raise HTTPException(409, "No institution account is awaiting activation.")
+    reset_invitation(db, admin, True)
+    record_audit_event(db, actor_user_id=actor.id, actor_role=actor.role,
+                       entity_type="ACCOUNT", entity_id=admin.id, action="ACTIVATION_RESENT",
+                       reason="AICTE requested a new institution invitation.")
+    db.commit()
+    return ok_response({"mail_ready": get_settings().mail_ready})
 
 
 @router.get("/{institution_id}")
@@ -212,6 +253,9 @@ def update_institution_profile(
     if not inst:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Institution not found.")
 
+    if (payload.contact_email and payload.contact_email.lower() != inst.contact_email.lower()
+            and pending_admin(db, inst.id)):
+        raise HTTPException(409, "The sign-in email is locked until the institution activates its account.")
     prev = {"name": inst.name, "contact_email": inst.contact_email, "contact_phone": inst.contact_phone}
     for field, value in payload.model_dump(exclude_none=True).items():
         setattr(inst, field, value.strip() if isinstance(value, str) else value)
@@ -247,6 +291,10 @@ def update_institution_status(
     if prev_status == "REMOVED":
         raise HTTPException(409, "Removed institutions are archived.")
     inst.approval_status = payload.approval_status
+    if prev_status != inst.approval_status:
+        admin = pending_admin(db, inst.id)
+        if admin:
+            reset_invitation(db, admin, inst.approval_status == "APPROVED")
     if inst.approval_status == "REMOVED":
         for e in db.scalars(select(Enrolment).where(Enrolment.institution_id == inst.id,
                 Enrolment.enrolment_status.in_(("ACTIVE", "PENDING_REVIEW", "SUSPENDED")))):
